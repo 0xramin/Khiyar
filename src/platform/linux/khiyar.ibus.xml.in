@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component>
+  <name>org.freedesktop.IBus.Khiyar</name>
+  <description>Khiyar Smart Persian/English Typing Engine</description>
+  <exec>@CMAKE_INSTALL_FULL_BINDIR@/khiyar --ibus</exec>
+  <version>@PROJECT_VERSION@</version>
+  <author>Khiyar Contributors</author>
+  <license>MIT</license>
+  <homepage>https://github.com/0xramin/CUI</homepage>
+  <textdomain>khiyar</textdomain>
+  <engines>
+    <engine>
+      <name>khiyar</name>
+      <language>fa</language>
+      <license>MIT</license>
+      <author>Khiyar Contributors</author>
+      <layout>us</layout>
+      <longname>Khiyar (Smart Persian/English)</longname>
+      <description>Automatic Persian/English layout correction and ZWNJ assistant</description>
+      <rank>90</rank>
+      <symbol>خ</symbol>
+    </engine>
+  </engines>
+</component>
