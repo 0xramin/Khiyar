@@ -12,6 +12,10 @@ set(CMAKE_C_EXTENSIONS OFF)
 if(WIN32)
     add_compile_definitions(_WIN32_WINNT=0x0A00 WINVER=0x0A00)
 endif()
+if(MSVC)
+    add_compile_options(/utf-8)
+    add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
+endif()
 
 include(GNUInstallDirs)
 
@@ -50,6 +54,8 @@ if(WIN32)
     target_link_libraries(khiyar_platform PUBLIC khiyar_core user32 shell32 advapi32 ole32 oleaut32 gdi32 winhttp)
 elseif(APPLE)
     enable_language(OBJC)
+    set_source_files_properties(src/platform/macos/tray_macos.m
+        PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     add_library(khiyar_platform STATIC
         src/platform/macos/platform_macos.c
         src/platform/macos/tray_macos.m

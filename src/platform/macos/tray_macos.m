@@ -4,7 +4,9 @@
 #import <QuartzCore/QuartzCore.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 typedef void (*kh_mac_tray_cb_fn)(int screen_x, int screen_y, int kind, void *user);
 typedef void (*kh_mac_tray_mouse_fn)(void *ctx, float x, float y, int event_kind, int button);
