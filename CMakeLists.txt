@@ -13,10 +13,12 @@ if(WIN32)
     add_compile_definitions(_WIN32_WINNT=0x0A00 WINVER=0x0A00)
 endif()
 
+include(GNUInstallDirs)
+
 option(KHIYAR_BUILD_UI "Build the CUI desktop application" ON)
 option(KHIYAR_BUILD_CLI "Build the terminal CLI tool" ON)
 option(KHIYAR_BUILD_TESTS "Build C99 core unit tests" ON)
-set(KHIYAR_LINUX_BACKEND "ibus" CACHE STRING "Linux input backend: ibus or evdev")
+set(KHIYAR_LINUX_BACKEND "ibus" CACHE STRING "Linux input backend: ibus (default) or evdev (experimental)")
 set_property(CACHE KHIYAR_LINUX_BACKEND PROPERTY STRINGS ibus evdev)
 
 # --- Portable C99 Core Library ---
@@ -92,7 +94,6 @@ else()
                 target_link_libraries(khiyar_platform PUBLIC ${GIO_LIBRARIES})
             endif()
         endif()
-        include(GNUInstallDirs)
         configure_file(
             ${CMAKE_CURRENT_SOURCE_DIR}/src/platform/linux/khiyar.ibus.xml.in
             ${CMAKE_CURRENT_BINARY_DIR}/khiyar.ibus.xml
@@ -166,5 +167,28 @@ if(KHIYAR_BUILD_UI)
             COMMAND ${CMAKE_COMMAND} -E copy_directory
                 "${CMAKE_CURRENT_SOURCE_DIR}/assets"
                 "$<TARGET_FILE_DIR:khiyar>/assets")
+    endif()
+endif()
+
+# --- Install Rules (supports Linux IBus component registration & system packaging) ---
+if(KHIYAR_BUILD_UI)
+    install(TARGETS khiyar RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
+if(KHIYAR_BUILD_CLI)
+    install(TARGETS khiyar_cli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets")
+    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/assets/"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/khiyar/assets")
+endif()
+if(UNIX AND NOT APPLE)
+    if(NOT KHIYAR_LINUX_BACKEND STREQUAL "evdev")
+        install(FILES "${CMAKE_CURRENT_BINARY_DIR}/khiyar.ibus.xml"
+            DESTINATION "${CMAKE_INSTALL_DATADIR}/ibus/component")
+    endif()
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/khiyar.png")
+        install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/khiyar.png"
+            DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps"
+            RENAME "khiyar.png")
     endif()
 endif()

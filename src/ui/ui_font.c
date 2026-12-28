@@ -58,6 +58,14 @@ void kh_ui_load_persian_fonts(cui_ctx *ui, kh_app_state_t *s) {
         snprintf(p_med, sizeof(p_med), "%s/assets/fonts/Vazirmatn-Medium.ttf", exe_dir);
         reg = try_load_one(ui, p_reg);
         med = try_load_one(ui, p_med);
+        if (reg < 0) {
+            snprintf(p_reg, sizeof(p_reg), "%s/../share/khiyar/assets/fonts/Vazirmatn-Regular.ttf", exe_dir);
+            reg = try_load_one(ui, p_reg);
+        }
+        if (med < 0) {
+            snprintf(p_med, sizeof(p_med), "%s/../share/khiyar/assets/fonts/Vazirmatn-Medium.ttf", exe_dir);
+            med = try_load_one(ui, p_med);
+        }
     }
 
     for (i = 0; reg < 0 && i < sizeof(k_reg_candidates) / sizeof(k_reg_candidates[0]); i++) {
@@ -101,6 +109,10 @@ void kh_ui_load_logo(cui_ctx *ui, kh_app_state_t *s) {
     if (kh_platform_exe_dir(exe_dir, sizeof(exe_dir))) {
         snprintf(p, sizeof(p), "%s/assets/icons/khiyar.png", exe_dir);
         s->logo_tex = cui_image_load(ui, p, &w, &h);
+        if (!s->logo_tex) {
+            snprintf(p, sizeof(p), "%s/../share/khiyar/assets/icons/khiyar.png", exe_dir);
+            s->logo_tex = cui_image_load(ui, p, &w, &h);
+        }
     }
     for (i = 0; !s->logo_tex && i < sizeof(k_logo_candidates) / sizeof(k_logo_candidates[0]); i++) {
         s->logo_tex = cui_image_load(ui, k_logo_candidates[i], &w, &h);

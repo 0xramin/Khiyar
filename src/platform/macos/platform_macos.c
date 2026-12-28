@@ -1,6 +1,7 @@
 #if defined(__APPLE__)
 
 #define _POSIX_C_SOURCE 200809L
+#define _DARWIN_C_SOURCE
 
 #include <ApplicationServices/ApplicationServices.h>
 #include <Carbon/Carbon.h>
@@ -11,7 +12,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/file.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -44,6 +44,7 @@ struct kh_platform {
     volatile int running;
     bool ralt_down, lalt_down, rshift_down, lshift_down, rctrl_down;
     bool shift_other_key;
+    char last_front_app[128];
 };
 
 static uint64_t mac_now_ms(void) {
@@ -271,6 +272,11 @@ static kh_key_t mac_keycode_to_kh(CGKeyCode kc) {
         case kVK_ANSI_0: return KH_KEY_0; case kVK_ANSI_Minus: return KH_KEY_MINUS; case kVK_ANSI_Equal: return KH_KEY_EQUAL;
         case kVK_Space: return KH_KEY_SPACE; case kVK_Return: return KH_KEY_ENTER;
         case kVK_Tab: return KH_KEY_TAB; case kVK_Delete: return KH_KEY_BACKSPACE;
+        case kVK_Escape: return KH_KEY_ESCAPE; case kVK_CapsLock: return KH_KEY_CAPSLOCK;
+        case kVK_LeftArrow: return KH_KEY_LEFT; case kVK_RightArrow: return KH_KEY_RIGHT;
+        case kVK_UpArrow: return KH_KEY_UP; case kVK_DownArrow: return KH_KEY_DOWN;
+        case kVK_Home: return KH_KEY_HOME; case kVK_End: return KH_KEY_END;
+        case kVK_ForwardDelete: return KH_KEY_DELETE;
         case kVK_F15: return KH_KEY_PAUSE;
         default: return KH_KEY_NONE;
     }
@@ -285,7 +291,7 @@ static void mac_send_utf8(const char *utf8) {
     if (!utf8 || utf8[0] == '\0') return;
     while (*p && n + 2 < 512) {
         uint32_t cp = 0;
-        size_t adv = kh_utf8_decode(p, &cp);
+        size_t adv = kh_utf8_decode(p, strlen(p), &cp);
         if (adv == 0) break;
         p += adv;
         if (cp <= 0xFFFF) {
@@ -353,16 +359,19 @@ static void mac_clipboard_set(const char *text) {
 }
 
 static void mac_convert_selection(kh_platform_t *plat, bool smart_non_dict, bool add_exception_only) {
+    static const char k_sentinel[] = "__KHIYAR_CLIP_SENTINEL_9F3A__";
     char orig_clip[4096];
     char sel[4096];
     char out[4096];
     bool had_orig = mac_clipboard_get(orig_clip, sizeof(orig_clip));
-    struct timespec ts = { 0, 50000000L }; /* 50ms */
+    struct timespec ts = { 0, 60000000L }; /* 60ms */
 
+    mac_clipboard_set(k_sentinel);
     mac_send_cmd_key(kVK_ANSI_C);
     nanosleep(&ts, NULL);
-    if (!mac_clipboard_get(sel, sizeof(sel)) || sel[0] == '\0') {
+    if (!mac_clipboard_get(sel, sizeof(sel)) || sel[0] == '\0' || strcmp(sel, k_sentinel) == 0) {
         if (had_orig) mac_clipboard_set(orig_clip);
+        else mac_clipboard_set("");
         return;
     }
 
@@ -376,7 +385,7 @@ static void mac_convert_selection(kh_platform_t *plat, bool smart_non_dict, bool
         kh_lang_t target = KH_LANG_UNKNOWN;
         pthread_mutex_lock(&plat->lock);
         if (smart_non_dict) {
-            kh_engine_convert_selection_smart(plat->engine, sel, out, sizeof(out), &target);
+            kh_engine_convert_selection_smart(plat->engine, sel, true, out, sizeof(out), &target);
         } else {
             kh_engine_convert_selection(plat->engine, sel, out, sizeof(out), &target);
         }
@@ -410,10 +419,21 @@ static void mac_send_replacement(const kh_action_t *act) {
         CFRelease(down);
         CFRelease(up);
     }
-    if (src) CFRelease(src);
     if (act->paragraph_dir == KH_PARA_RTL) mac_send_utf8("\xE2\x80\x8F");
     else if (act->paragraph_dir == KH_PARA_LTR) mac_send_utf8("\xE2\x80\x8E");
     mac_send_utf8(act->replacement);
+    if (act->trailing_key == KH_KEY_ENTER || act->trailing_key == KH_KEY_TAB) {
+        CGKeyCode tkc = (act->trailing_key == KH_KEY_ENTER) ? kVK_Return : kVK_Tab;
+        CGEventRef down = CGEventCreateKeyboardEvent(src, tkc, true);
+        CGEventRef up = CGEventCreateKeyboardEvent(src, tkc, false);
+        CGEventSetIntegerValueField(down, kCGEventSourceUserData, KH_MAC_INJECT_MAGIC);
+        CGEventSetIntegerValueField(up, kCGEventSourceUserData, KH_MAC_INJECT_MAGIC);
+        CGEventPost(kCGHIDEventTap, down);
+        CGEventPost(kCGHIDEventTap, up);
+        CFRelease(down);
+        CFRelease(up);
+    }
+    if (src) CFRelease(src);
 }
 
 static bool mac_hold_active(const kh_platform_t *plat, kh_hold_key_t hk) {
@@ -502,7 +522,18 @@ static CGEventRef mac_event_tap_cb(CGEventTapProxy proxy, CGEventType type, CGEv
         if (mac_hold_active(plat, plat->config.english_hold_key)) ev.mods |= KH_MOD_HOLD_EN;
         if (mac_hold_active(plat, plat->config.persian_hold_key)) ev.mods |= KH_MOD_HOLD_FA;
         ev.codepoint = 0;
-        ev.timestamp_ms = mac_now_ms();
+
+        /* Reset engine on frontmost application switch (e.g. Cmd+Tab). */
+        {
+            char front_app[128];
+            if (kh_mac_frontmost_app_name(front_app, sizeof(front_app)) &&
+                strcmp(front_app, plat->last_front_app) != 0) {
+                snprintf(plat->last_front_app, sizeof(plat->last_front_app), "%s", front_app);
+                pthread_mutex_lock(&plat->lock);
+                kh_engine_reset(plat->engine);
+                pthread_mutex_unlock(&plat->lock);
+            }
+        }
 
         /* Pause/Resume works globally even while paused */
         if (kh_hotkey_matches(plat->config.hk_pause_resume, ev.key, ev.mods)) {
@@ -531,6 +562,9 @@ static CGEventRef mac_event_tap_cb(CGEventTapProxy proxy, CGEventType type, CGEv
             pthread_mutex_lock(&plat->lock);
             act = kh_engine_undo_last(plat->engine, plat->config.learn_from_undo);
             pthread_mutex_unlock(&plat->lock);
+            if (act.learned_exception[0] != '\0' && plat->cb.on_add_exception) {
+                plat->cb.on_add_exception(act.learned_exception, plat->user);
+            }
             if (act.kind == KH_ACTION_REPLACE) {
                 mac_send_replacement(&act);
                 return NULL;
@@ -538,8 +572,12 @@ static CGEventRef mac_event_tap_cb(CGEventTapProxy proxy, CGEventType type, CGEv
         }
 
         pthread_mutex_lock(&plat->lock);
-        act = kh_engine_on_key(plat->engine, ev);
+        act = kh_engine_on_key_at(plat->engine, ev, mac_now_ms());
         pthread_mutex_unlock(&plat->lock);
+
+        if (act.learned_exception[0] != '\0' && plat->cb.on_add_exception) {
+            plat->cb.on_add_exception(act.learned_exception, plat->user);
+        }
 
         if (act.kind == KH_ACTION_INSERT_CHAR) {
             mac_send_utf8(act.replacement);
@@ -635,7 +673,18 @@ void kh_platform_sync_config(kh_platform_t *plat, const kh_config_t *cfg) {
     pthread_mutex_lock(&plat->lock);
     plat->config = *cfg;
     kh_engine_update_config(plat->engine, cfg);
+    if (plat->engine && plat->engine->dict) {
+        kh_config_apply_exceptions_to_dict(cfg, plat->engine->dict);
+    }
     pthread_mutex_unlock(&plat->lock);
+}
+
+void kh_platform_lock(kh_platform_t *plat) {
+    if (plat) pthread_mutex_lock(&plat->lock);
+}
+
+void kh_platform_unlock(kh_platform_t *plat) {
+    if (plat) pthread_mutex_unlock(&plat->lock);
 }
 
 void kh_platform_set_enabled(kh_platform_t *plat, bool enabled) {
@@ -657,13 +706,17 @@ static int g_mac_lock_fd = -1;
 bool kh_platform_acquire_single_instance(void) {
     char dir[512];
     char lock_path[640];
+    struct flock fl;
     int fd;
     if (g_mac_lock_fd >= 0) return true;
     if (!kh_platform_config_dir(dir, sizeof(dir))) snprintf(dir, sizeof(dir), "/tmp");
     snprintf(lock_path, sizeof(lock_path), "%s/khiyar.lock", dir);
     fd = open(lock_path, O_CREAT | O_RDWR, 0600);
     if (fd < 0) return true;
-    if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+    memset(&fl, 0, sizeof(fl));
+    fl.l_type = F_WRLCK;
+    fl.l_whence = SEEK_SET;
+    if (fcntl(fd, F_SETLK, &fl) != 0) {
         close(fd);
         kh_mac_activate_existing_instance();
         return false;
@@ -674,7 +727,11 @@ bool kh_platform_acquire_single_instance(void) {
 
 void kh_platform_release_single_instance(void) {
     if (g_mac_lock_fd >= 0) {
-        flock(g_mac_lock_fd, LOCK_UN);
+        struct flock fl;
+        memset(&fl, 0, sizeof(fl));
+        fl.l_type = F_UNLCK;
+        fl.l_whence = SEEK_SET;
+        (void)fcntl(g_mac_lock_fd, F_SETLK, &fl);
         close(g_mac_lock_fd);
         g_mac_lock_fd = -1;
     }

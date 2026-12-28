@@ -1,0 +1,31 @@
+FrequencyWords (Persian & English Word Frequency Lists)
+=======================================================
+
+Source Repository:
+  https://github.com/hermitdave/FrequencyWords
+  Derived files in this repository:
+    - assets/dicts/fa_freq.txt (filtered from content/2018/fa/fa_50k.txt)
+    - assets/dicts/en_words.txt (filtered from content/2018/en/en_50k.txt)
+
+Original Corpus & Attribution:
+  Created by Hermit Dave using OpenSubtitles 2018 data (http://www.opensubtitles.org/)
+  via OPUS (http://opus.nlpl.eu/OpenSubtitles2018.php).
+
+License:
+  Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+  Full license text: https://creativecommons.org/licenses/by-sa/4.0/legalcode
+
+Summary of CC BY-SA 4.0 Terms:
+  You are free to:
+    - Share: copy and redistribute the material in any medium or format.
+    - Adapt: remix, transform, and build upon the material for any purpose,
+      even commercially.
+  Under the following terms:
+    - Attribution: You must give appropriate credit, provide a link to the
+      license, and indicate if changes were made (here: lowercasing/Persian
+      character normalization and rank-ordered filtering by tools/fetch_assets.py).
+    - ShareAlike: If you remix, transform, or build upon the material, you must
+      distribute your contributions under the same license (CC BY-SA 4.0) as the
+      original.
+    - No additional restrictions: You may not apply legal terms or technological
+      measures that legally restrict others from doing anything the license permits.

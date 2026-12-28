@@ -6,6 +6,22 @@
 #include <stdio.h>
 #include <string.h>
 
+static size_t append_str_safe(char *dst, size_t pos, size_t cap, const char *src) {
+    size_t slen, avail;
+    if (!dst || cap == 0 || !src) return pos;
+    if (pos >= cap - 1) {
+        dst[cap - 1] = '\0';
+        return cap - 1;
+    }
+    slen = strlen(src);
+    avail = (cap - 1) - pos;
+    if (slen > avail) slen = avail;
+    memcpy(dst + pos, src, slen);
+    pos += slen;
+    dst[pos] = '\0';
+    return pos;
+}
+
 static bool is_word_key(kh_key_t k) {
     if (k >= KH_KEY_A && k <= KH_KEY_Z) return true;
     switch (k) {
@@ -159,13 +175,13 @@ size_t kh_hotkey_format(kh_hotkey_t hk, char *out, size_t out_cap) {
     if (!out || out_cap == 0) return 0;
     out[0] = '\0';
     if (hk.key == KH_KEY_NONE) {
-        return (size_t)snprintf(out, out_cap, "Disabled");
+        return append_str_safe(out, 0, out_cap, "Disabled");
     }
-    if (hk.mods & KH_MOD_CTRL)  pos += (size_t)snprintf(out + pos, out_cap - pos, "Ctrl+");
-    if (hk.mods & KH_MOD_ALT)   pos += (size_t)snprintf(out + pos, out_cap - pos, "Alt+");
-    if (hk.mods & KH_MOD_SHIFT) pos += (size_t)snprintf(out + pos, out_cap - pos, "Shift+");
-    if (hk.mods & KH_MOD_SUPER) pos += (size_t)snprintf(out + pos, out_cap - pos, "Win+");
-    pos += (size_t)snprintf(out + pos, out_cap - pos, "%s", key_short_name(hk.key));
+    if (hk.mods & KH_MOD_CTRL)  pos = append_str_safe(out, pos, out_cap, "Ctrl+");
+    if (hk.mods & KH_MOD_ALT)   pos = append_str_safe(out, pos, out_cap, "Alt+");
+    if (hk.mods & KH_MOD_SHIFT) pos = append_str_safe(out, pos, out_cap, "Shift+");
+    if (hk.mods & KH_MOD_SUPER) pos = append_str_safe(out, pos, out_cap, "Win+");
+    pos = append_str_safe(out, pos, out_cap, key_short_name(hk.key));
     return pos;
 }
 
@@ -206,6 +222,15 @@ void kh_engine_reset(kh_engine_t *eng) {
     eng->prev_was_num_space = false;
     eng->prev_fa_word[0] = '\0';
     eng->prev_was_space = false;
+    eng->last_key_count = 0;
+    eng->last_had_trailing_space = false;
+    eng->last_trailing_cp = 0;
+    eng->has_last_auto = false;
+    eng->last_auto_original[0] = '\0';
+    eng->last_auto_replaced[0] = '\0';
+    eng->last_auto_trailing_chars = 0;
+    eng->last_auto_trailing_cp = 0;
+    eng->last_auto_trailing_key = KH_KEY_NONE;
     eng->recent_lang_count = 0;
     eng->at_paragraph_start = true;
 }
@@ -453,8 +478,11 @@ kh_action_t kh_engine_on_key_at(kh_engine_t *eng, kh_key_event_t ev, uint64_t no
     /* Ctrl/Alt/Super combinations reset the word buffer */
     if (ev.mods & (KH_MOD_CTRL | KH_MOD_ALT | KH_MOD_SUPER)) {
         if ((ev.key == KH_KEY_Z) && (ev.mods & KH_MOD_CTRL) && eng->has_last_auto) {
-            if (eng->config.learn_from_undo && eng->dict && eng->last_auto_original[0]) {
-                kh_dict_add(eng->dict, eng->last_auto_original, KH_WORD_IGNORE, 0);
+            if (eng->config.learn_from_undo && eng->last_auto_original[0]) {
+                if (eng->dict) {
+                    kh_dict_add(eng->dict, eng->last_auto_original, KH_WORD_IGNORE, 0);
+                }
+                snprintf(act.learned_exception, sizeof(act.learned_exception), "%s", eng->last_auto_original);
             }
             eng->has_last_auto = false;
         }
@@ -529,28 +557,26 @@ kh_action_t kh_engine_on_key_at(kh_engine_t *eng, kh_key_event_t ev, uint64_t no
         bool non_char_boundary = (ev.key == KH_KEY_ENTER || ev.key == KH_KEY_TAB);
 
         if (eng->num_len > 0 && eng->key_count == 0 && !eng->dirty) {
-            if (eng->active_lang == KH_LANG_FA &&
-                (eng->config.format_amounts || eng->config.convert_digits)) {
+            /* Only live-convert ASCII digits when convert_digits is explicitly enabled.
+             * Amount grouping is NEVER applied to standalone numbers (avoids corrupting
+             * bank card numbers, national IDs, OTPs, and phone numbers); it only triggers
+             * in step 1b when followed by a currency word (e.g. تومان / ریال). */
+            if (eng->active_lang == KH_LANG_FA && eng->config.convert_digits) {
                 char formatted[128];
-                bool did_fmt = false;
-                if (eng->config.format_amounts) {
-                    did_fmt = kh_persian_format_amount(eng->num_buf, formatted, sizeof(formatted),
-                                                       eng->config.convert_digits, false);
-                }
-                if (!did_fmt && eng->config.convert_digits) {
-                    kh_persian_convert_digits(eng->num_buf, formatted, sizeof(formatted), true);
-                    did_fmt = (strcmp(formatted, eng->num_buf) != 0);
-                }
-                if (did_fmt) {
+                kh_persian_convert_digits(eng->num_buf, formatted, sizeof(formatted), true);
+                if (strcmp(formatted, eng->num_buf) != 0) {
                     size_t rlen;
                     uint32_t out_boundary = maybe_convert_trailing_punct(eng, boundary_cp, KH_LANG_FA);
                     act.kind = KH_ACTION_REPLACE;
-                    act.backspace_count = eng->num_len + (non_char_boundary ? 0 : 1);
+                    act.swallow_trigger = true;
+                    act.backspace_count = eng->num_len;
                     snprintf(act.original, sizeof(act.original), "%s", eng->num_buf);
                     snprintf(act.replacement, sizeof(act.replacement), "%s", formatted);
                     rlen = strlen(act.replacement);
                     if (!non_char_boundary) {
                         kh_utf8_append_cp(act.replacement, rlen, sizeof(act.replacement), out_boundary);
+                    } else {
+                        act.trailing_key = ev.key;
                     }
                     act.from_lang = KH_LANG_FA;
                     act.to_lang = KH_LANG_FA;
@@ -565,21 +591,26 @@ kh_action_t kh_engine_on_key_at(kh_engine_t *eng, kh_key_event_t ev, uint64_t no
             }
             eng->num_len = 0;
             eng->num_buf[0] = '\0';
+            eng->last_key_count = 0;
+            eng->last_had_trailing_space = false;
+            eng->has_last_auto = false;
             if (ev.key == KH_KEY_ENTER) eng->at_paragraph_start = true;
             return act;
         }
 
         if (eng->key_count == 0 || eng->dirty) {
+            /* Any repeated boundary (including a 2nd Space) breaks ZWNJ/amount/Pause adjacency. */
             eng->key_count = 0;
             eng->dirty = false;
             eng->num_len = 0;
             eng->num_buf[0] = '\0';
-            if (ev.key != KH_KEY_SPACE) {
-                eng->prev_fa_word[0] = '\0';
-                eng->prev_was_space = false;
-                eng->prev_num[0] = '\0';
-                eng->prev_was_num_space = false;
-            }
+            eng->prev_fa_word[0] = '\0';
+            eng->prev_was_space = false;
+            eng->prev_num[0] = '\0';
+            eng->prev_was_num_space = false;
+            eng->last_key_count = 0;
+            eng->last_had_trailing_space = false;
+            eng->has_last_auto = false;
             if (ev.key == KH_KEY_ENTER || ev.key == KH_KEY_TAB) {
                 eng->recent_lang_count = 0;
                 eng->at_paragraph_start = true;
@@ -590,10 +621,17 @@ kh_action_t kh_engine_on_key_at(kh_engine_t *eng, kh_key_event_t ev, uint64_t no
         build_candidates_from_keys(eng, eng->keys, eng->key_count,
                                    en_word, sizeof(en_word), fa_word, sizeof(fa_word));
 
-        memcpy(eng->last_keys, eng->keys, (size_t)eng->key_count * sizeof(kh_key_event_t));
-        eng->last_key_count = eng->key_count;
-        eng->last_had_trailing_space = (ev.key == KH_KEY_SPACE || ev.key == KH_KEY_PERIOD || ev.key == KH_KEY_SLASH);
-        eng->last_trailing_cp = boundary_cp;
+        if (!non_char_boundary) {
+            memcpy(eng->last_keys, eng->keys, (size_t)eng->key_count * sizeof(kh_key_event_t));
+            eng->last_key_count = eng->key_count;
+            eng->last_had_trailing_space = (ev.key == KH_KEY_SPACE || ev.key == KH_KEY_PERIOD ||
+                                            ev.key == KH_KEY_SLASH || (ev.key == KH_KEY_1 && shift));
+            eng->last_trailing_cp = boundary_cp;
+        } else {
+            eng->last_key_count = 0;
+            eng->last_had_trailing_space = false;
+            eng->last_trailing_cp = 0;
+        }
 
         /* 1. Automatic layout correction */
         if (eng->config.mode == KH_MODE_AUTO &&
@@ -604,12 +642,15 @@ kh_action_t kh_engine_on_key_at(kh_engine_t *eng, kh_key_event_t ev, uint64_t no
             size_t rlen;
 
             act.kind = KH_ACTION_REPLACE;
-            act.backspace_count = (int)kh_utf8_char_count(src_word) + (non_char_boundary ? 0 : 1);
+            act.swallow_trigger = true;
+            act.backspace_count = (int)kh_utf8_char_count(src_word);
             snprintf(act.original, sizeof(act.original), "%s", src_word);
             snprintf(act.replacement, sizeof(act.replacement), "%s", dst_word);
             rlen = strlen(act.replacement);
             if (!non_char_boundary) {
                 kh_utf8_append_cp(act.replacement, rlen, sizeof(act.replacement), out_boundary);
+            } else {
+                act.trailing_key = ev.key;
             }
             act.from_lang = eng->active_lang;
             act.to_lang = target_lang;
@@ -625,6 +666,8 @@ kh_action_t kh_engine_on_key_at(kh_engine_t *eng, kh_key_event_t ev, uint64_t no
             snprintf(eng->last_auto_replaced, sizeof(eng->last_auto_replaced), "%s", act.replacement);
             eng->last_auto_from_lang = eng->active_lang;
             eng->last_auto_trailing_chars = non_char_boundary ? 0 : 1;
+            eng->last_auto_trailing_cp = non_char_boundary ? 0 : boundary_cp;
+            eng->last_auto_trailing_key = non_char_boundary ? ev.key : KH_KEY_NONE;
 
             kh_engine_push_context_lang(eng, target_lang);
             eng->at_paragraph_start = non_char_boundary;
@@ -646,7 +689,7 @@ kh_action_t kh_engine_on_key_at(kh_engine_t *eng, kh_key_event_t ev, uint64_t no
             return act;
         }
 
-        /* 1b. Currency-followed 4-digit amount formatting */
+        /* 1b. Currency-followed amount formatting (safe: only triggers after currency word) */
         if (eng->config.format_amounts && eng->active_lang == KH_LANG_FA &&
             eng->prev_was_num_space && eng->prev_num[0] != '\0' &&
             kh_persian_is_currency_word(fa_word)) {
@@ -659,12 +702,15 @@ kh_action_t kh_engine_on_key_at(kh_engine_t *eng, kh_key_event_t ev, uint64_t no
                 size_t rlen;
 
                 act.kind = KH_ACTION_REPLACE;
-                act.backspace_count = (int)(prev_chars + 1 + curr_chars + (non_char_boundary ? 0 : 1));
+                act.swallow_trigger = true;
+                act.backspace_count = (int)(prev_chars + 1 + curr_chars);
                 snprintf(act.original, sizeof(act.original), "%s %s", eng->prev_num, fa_word);
                 snprintf(act.replacement, sizeof(act.replacement), "%s %s", fmt_num, fa_word);
                 rlen = strlen(act.replacement);
                 if (!non_char_boundary) {
                     kh_utf8_append_cp(act.replacement, rlen, sizeof(act.replacement), out_boundary);
+                } else {
+                    act.trailing_key = ev.key;
                 }
                 act.from_lang = KH_LANG_FA;
                 act.to_lang = KH_LANG_FA;
@@ -689,12 +735,15 @@ kh_action_t kh_engine_on_key_at(kh_engine_t *eng, kh_key_event_t ev, uint64_t no
                 size_t rlen;
 
                 act.kind = KH_ACTION_REPLACE;
-                act.backspace_count = (int)(prev_chars + 1 + curr_chars + (non_char_boundary ? 0 : 1));
+                act.swallow_trigger = true;
+                act.backspace_count = (int)(prev_chars + 1 + curr_chars);
                 snprintf(act.original, sizeof(act.original), "%s %s", eng->prev_fa_word, fa_word);
                 snprintf(act.replacement, sizeof(act.replacement), "%s", joined);
                 rlen = strlen(act.replacement);
                 if (!non_char_boundary) {
                     kh_utf8_append_cp(act.replacement, rlen, sizeof(act.replacement), out_boundary);
+                } else {
+                    act.trailing_key = ev.key;
                 }
                 act.from_lang = KH_LANG_FA;
                 act.to_lang = KH_LANG_FA;
@@ -774,6 +823,7 @@ kh_action_t kh_engine_manual_convert(kh_engine_t *eng) {
         size_t rlen;
 
         act.kind = KH_ACTION_REPLACE;
+        act.swallow_trigger = true;
         act.backspace_count = (int)kh_utf8_char_count(src_word) + (had_trailing ? 1 : 0);
         snprintf(act.original, sizeof(act.original), "%s", src_word);
         snprintf(act.replacement, sizeof(act.replacement), "%s", dst_word);
@@ -803,19 +853,26 @@ kh_action_t kh_engine_undo_last(kh_engine_t *eng, bool learn_exception) {
     if (!eng || !eng->has_last_auto) return act;
 
     act.kind = KH_ACTION_REPLACE;
-    act.backspace_count = (int)kh_utf8_char_count(eng->last_auto_replaced);
+    act.swallow_trigger = true;
+    act.backspace_count = (int)kh_utf8_char_count(eng->last_auto_replaced) +
+                          (eng->last_auto_trailing_key != KH_KEY_NONE ? 1 : 0);
+    act.trailing_key = eng->last_auto_trailing_key;
     snprintf(act.original, sizeof(act.original), "%s", eng->last_auto_replaced);
     snprintf(act.replacement, sizeof(act.replacement), "%s", eng->last_auto_original);
     if (eng->last_auto_trailing_chars > 0) {
-        kh_utf8_append_cp(act.replacement, strlen(act.replacement), sizeof(act.replacement), ' ');
+        uint32_t cp = eng->last_auto_trailing_cp ? eng->last_auto_trailing_cp : ' ';
+        kh_utf8_append_cp(act.replacement, strlen(act.replacement), sizeof(act.replacement), cp);
     }
     act.from_lang = eng->active_lang;
     act.to_lang = eng->last_auto_from_lang;
     act.switch_layout = eng->config.auto_switch_layout;
     act.manual = true;
 
-    if (learn_exception && eng->dict && eng->last_auto_original[0]) {
-        kh_dict_add(eng->dict, eng->last_auto_original, KH_WORD_IGNORE, 0);
+    if (learn_exception && eng->last_auto_original[0]) {
+        if (eng->dict) {
+            kh_dict_add(eng->dict, eng->last_auto_original, KH_WORD_IGNORE, 0);
+        }
+        snprintf(act.learned_exception, sizeof(act.learned_exception), "%s", eng->last_auto_original);
     }
     eng->active_lang = eng->last_auto_from_lang;
     eng->has_last_auto = false;
@@ -901,7 +958,7 @@ int kh_engine_process_text(const kh_engine_t *eng, const char *input, kh_lang_t 
                 }
             }
 
-            wlen += (size_t)snprintf(work + wlen, sizeof(work) - wlen, "%s", chosen);
+            wlen = append_str_safe(work, wlen, sizeof(work), chosen);
             if (trlen > 0 && wlen < sizeof(work) - 4) {
                 size_t k;
                 for (k = 0; k < trlen; k++) {
@@ -1011,10 +1068,10 @@ bool kh_engine_convert_selection_smart(const kh_engine_t *eng, const char *selec
                             keep_en = true;
                         }
                         if (keep_en) {
-                            clen += (size_t)snprintf(line_conv + clen, sizeof(line_conv) - clen, "%s", tok);
+                            clen = append_str_safe(line_conv, clen, sizeof(line_conv), tok);
                         } else {
                             kh_keymap_en_to_fa_str(eng->config.layout_profile, tok, fa_tok, sizeof(fa_tok));
-                            clen += (size_t)snprintf(line_conv + clen, sizeof(line_conv) - clen, "%s", fa_tok);
+                            clen = append_str_safe(line_conv, clen, sizeof(line_conv), fa_tok);
                         }
                     }
                 }
@@ -1037,7 +1094,7 @@ bool kh_engine_convert_selection_smart(const kh_engine_t *eng, const char *selec
             kh_keymap_fa_to_en_str(eng->config.layout_profile, line_in, line_bidi, sizeof(line_bidi));
         }
 
-        out_len += (size_t)snprintf(out + out_len, out_cap - out_len, "%s", line_bidi);
+        out_len = append_str_safe(out, out_len, out_cap, line_bidi);
         if (has_cr && out_len + 1 < out_cap) out[out_len++] = '\r';
         if (has_lf && out_len + 1 < out_cap) out[out_len++] = '\n';
         out[out_len < out_cap ? out_len : out_cap - 1] = '\0';

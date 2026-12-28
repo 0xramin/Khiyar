@@ -50,6 +50,9 @@ bool kh_dict_add(kh_dict_t *dict, const char *word, uint32_t flags, uint32_t ran
 /* Clear a flag bit from an existing word (e.g. removing a user exception). */
 void kh_dict_clear_flag(kh_dict_t *dict, const char *word, uint32_t flag);
 
+/* Clear a flag bit from every entry in the dictionary. */
+void kh_dict_clear_all_flag(kh_dict_t *dict, uint32_t flag);
+
 /* Lookup exact (normalized) word. Returns true if found. */
 bool kh_dict_lookup(const kh_dict_t *dict, const char *word, kh_dict_info_t *out_info);
 

@@ -147,7 +147,12 @@ static kh_key_t evdev_to_kh(unsigned short code) {
         case KEY_0: return KH_KEY_0; case KEY_MINUS: return KH_KEY_MINUS; case KEY_EQUAL: return KH_KEY_EQUAL;
         case KEY_SPACE: return KH_KEY_SPACE; case KEY_ENTER: return KH_KEY_ENTER;
         case KEY_TAB: return KH_KEY_TAB; case KEY_BACKSPACE: return KH_KEY_BACKSPACE;
+        case KEY_ESC: return KH_KEY_ESCAPE; case KEY_CAPSLOCK: return KH_KEY_CAPSLOCK;
         case KEY_PAUSE: return KH_KEY_PAUSE;
+        case KEY_LEFT: return KH_KEY_LEFT; case KEY_RIGHT: return KH_KEY_RIGHT;
+        case KEY_UP: return KH_KEY_UP; case KEY_DOWN: return KH_KEY_DOWN;
+        case KEY_HOME: return KH_KEY_HOME; case KEY_END: return KH_KEY_END;
+        case KEY_DELETE: return KH_KEY_DELETE;
         default: return KH_KEY_NONE;
     }
 }
@@ -187,7 +192,7 @@ static void emit_utf8_via_uinput(int fd, const char *utf8) {
     if (fd < 0 || !utf8) return;
     while (*p) {
         uint32_t cp = 0;
-        size_t adv = kh_utf8_decode(p, &cp);
+        size_t adv = kh_utf8_decode(p, strlen(p), &cp);
         if (adv == 0) break;
         p += adv;
         if (cp == ' ') {
@@ -341,7 +346,6 @@ static void *evdev_thread_main(void *arg) {
                     ev.mods |= KH_MOD_HOLD_FA;
                 }
                 ev.codepoint = 0;
-                ev.timestamp_ms = kh_linux_now_ms();
 
                 if (kh_hotkey_matches(plat->config.hk_pause_resume, ev.key, ev.mods)) {
                     if (plat->cb.on_tray_toggle) plat->cb.on_tray_toggle(plat->user);
@@ -350,12 +354,21 @@ static void *evdev_thread_main(void *arg) {
                 if (!plat->config.enabled || kh_linux_is_excluded_app(&plat->config)) continue;
 
                 pthread_mutex_lock(&plat->lock);
-                act = kh_engine_on_key(plat->engine, ev);
+                act = kh_engine_on_key_at(plat->engine, ev, kh_linux_now_ms());
                 pthread_mutex_unlock(&plat->lock);
 
+                if (act.learned_exception[0] != '\0' && plat->cb.on_add_exception) {
+                    plat->cb.on_add_exception(act.learned_exception, plat->user);
+                }
+
                 if (act.kind == KH_ACTION_REPLACE && plat->uinput_fd >= 0) {
+                    /* Experimental non-grabbing evdev: printable trigger keys already reached the app. */
+                    bool trigger_printed = !act.manual && act.trailing_key == KH_KEY_NONE &&
+                                           (ev.key == KH_KEY_SPACE || ev.key == KH_KEY_PERIOD ||
+                                            ev.key == KH_KEY_SLASH || ev.key == KH_KEY_1);
+                    int bs = act.backspace_count + (trigger_printed ? 1 : 0);
                     int i;
-                    for (i = 0; i < act.backspace_count; i++) {
+                    for (i = 0; i < bs; i++) {
                         tap_key(plat->uinput_fd, KEY_BACKSPACE);
                     }
                     emit_utf8_via_uinput(plat->uinput_fd, act.replacement);
@@ -411,7 +424,18 @@ void kh_platform_sync_config(kh_platform_t *plat, const kh_config_t *cfg) {
     pthread_mutex_lock(&plat->lock);
     plat->config = *cfg;
     kh_engine_update_config(plat->engine, cfg);
+    if (plat->engine && plat->engine->dict) {
+        kh_config_apply_exceptions_to_dict(cfg, plat->engine->dict);
+    }
     pthread_mutex_unlock(&plat->lock);
+}
+
+void kh_platform_lock(kh_platform_t *plat) {
+    if (plat) pthread_mutex_lock(&plat->lock);
+}
+
+void kh_platform_unlock(kh_platform_t *plat) {
+    if (plat) pthread_mutex_unlock(&plat->lock);
 }
 
 void kh_platform_set_enabled(kh_platform_t *plat, bool enabled) {

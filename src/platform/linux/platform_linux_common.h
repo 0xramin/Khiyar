@@ -13,10 +13,10 @@
 #include <ctype.h>
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/file.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -25,13 +25,17 @@ static int g_kh_linux_lock_fd = -1;
 static inline bool kh_linux_acquire_single_instance(void) {
     char dir[512];
     char lock_path[640];
+    struct flock fl;
     int fd;
     if (g_kh_linux_lock_fd >= 0) return true;
     if (!kh_platform_config_dir(dir, sizeof(dir))) snprintf(dir, sizeof(dir), "/tmp");
     snprintf(lock_path, sizeof(lock_path), "%s/khiyar.lock", dir);
     fd = open(lock_path, O_CREAT | O_RDWR, 0600);
     if (fd < 0) return true;
-    if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+    memset(&fl, 0, sizeof(fl));
+    fl.l_type = F_WRLCK;
+    fl.l_whence = SEEK_SET;
+    if (fcntl(fd, F_SETLK, &fl) != 0) {
         close(fd);
         return false;
     }
@@ -41,7 +45,11 @@ static inline bool kh_linux_acquire_single_instance(void) {
 
 static inline void kh_linux_release_single_instance(void) {
     if (g_kh_linux_lock_fd >= 0) {
-        flock(g_kh_linux_lock_fd, LOCK_UN);
+        struct flock fl;
+        memset(&fl, 0, sizeof(fl));
+        fl.l_type = F_UNLCK;
+        fl.l_whence = SEEK_SET;
+        (void)fcntl(g_kh_linux_lock_fd, F_SETLK, &fl);
         close(g_kh_linux_lock_fd);
         g_kh_linux_lock_fd = -1;
     }
@@ -83,6 +91,23 @@ static inline bool kh_linux_clipboard_get(char *out, size_t cap) {
     }
     if (kh_linux_run_capture("xclip -o -selection clipboard 2>/dev/null", out, cap)) return true;
     if (kh_linux_run_capture("xsel -ob 2>/dev/null", out, cap)) return true;
+    return false;
+}
+
+static inline bool kh_linux_primary_selection_get(char *out, size_t cap) {
+    if (!out || cap < 2) return false;
+    out[0] = '\0';
+    if (kh_linux_is_wayland()) {
+        if (kh_linux_run_capture("wl-paste --primary --no-newline 2>/dev/null", out, cap) && out[0] != '\0') {
+            return true;
+        }
+    }
+    if (kh_linux_run_capture("xclip -o -selection primary 2>/dev/null", out, cap) && out[0] != '\0') {
+        return true;
+    }
+    if (kh_linux_run_capture("xsel -op 2>/dev/null", out, cap) && out[0] != '\0') {
+        return true;
+    }
     return false;
 }
 

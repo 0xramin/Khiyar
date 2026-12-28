@@ -30,12 +30,15 @@ static void load_dictionaries(kh_dict_t *dict) {
     }
 
     if (kh_platform_exe_dir(exe_dir, sizeof(exe_dir))) {
-        snprintf(path, sizeof(path), "%s/assets/dicts/fa_lilak.txt", exe_dir);
-        kh_dict_load_file(dict, path, KH_WORD_FA, false);
-        snprintf(path, sizeof(path), "%s/assets/dicts/fa_freq.txt", exe_dir);
-        kh_dict_load_file(dict, path, KH_WORD_FA, true);
-        snprintf(path, sizeof(path), "%s/assets/dicts/en_words.txt", exe_dir);
-        kh_dict_load_file(dict, path, KH_WORD_EN, true);
+        static const char *const k_bases[] = { "assets", "../share/khiyar/assets" };
+        for (i = 0; i < 2; i++) {
+            snprintf(path, sizeof(path), "%s/%s/dicts/fa_lilak.txt", exe_dir, k_bases[i]);
+            kh_dict_load_file(dict, path, KH_WORD_FA, false);
+            snprintf(path, sizeof(path), "%s/%s/dicts/fa_freq.txt", exe_dir, k_bases[i]);
+            kh_dict_load_file(dict, path, KH_WORD_FA, true);
+            snprintf(path, sizeof(path), "%s/%s/dicts/en_words.txt", exe_dir, k_bases[i]);
+            kh_dict_load_file(dict, path, KH_WORD_EN, true);
+        }
     }
 }
 
@@ -167,9 +170,12 @@ void kh_app_trigger_update_check(kh_app_state_t *s) {
 
 void kh_app_save_and_sync(kh_app_state_t *s, cui_ctx *ui) {
     if (!s) return;
-    kh_config_apply_exceptions_to_dict(&s->cfg, &s->dict);
-    kh_engine_update_config(&s->engine, &s->cfg);
-    if (s->platform) kh_platform_sync_config(s->platform, &s->cfg);
+    if (s->platform) {
+        kh_platform_sync_config(s->platform, &s->cfg);
+    } else {
+        kh_config_apply_exceptions_to_dict(&s->cfg, &s->dict);
+        kh_engine_update_config(&s->engine, &s->cfg);
+    }
     kh_config_save(&s->cfg, s->config_path);
     s->dirty = false;
     if (ui) {

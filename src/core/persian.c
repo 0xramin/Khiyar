@@ -5,6 +5,22 @@
 #include <stdlib.h>
 #include <string.h>
 
+static size_t append_str_safe(char *dst, size_t pos, size_t cap, const char *src) {
+    size_t slen, avail;
+    if (!dst || cap == 0 || !src) return pos;
+    if (pos >= cap - 1) {
+        dst[cap - 1] = '\0';
+        return cap - 1;
+    }
+    slen = strlen(src);
+    avail = (cap - 1) - pos;
+    if (slen > avail) slen = avail;
+    memcpy(dst + pos, src, slen);
+    pos += slen;
+    dst[pos] = '\0';
+    return pos;
+}
+
 static bool is_right_only_letter(uint32_t cp) {
     switch (cp) {
         case 0x0622u: /* آ */
@@ -178,11 +194,15 @@ bool kh_persian_format_amount(const char *token, char *out, size_t out_cap,
     int_part[int_len] = '\0';
     frac_part[frac_len] = '\0';
 
-    /* Never format leading-zero numbers (phone numbers like 0912..., postal codes). */
+    /* Never format leading-zero numbers (phone numbers like 0912..., postal codes)
+     * or 16+ digit bank card numbers. */
     if (int_len > 1 && int_part[0] == '0') return false;
+    if (int_len >= 16) return false;
 
-    /* Skip short numbers (<4 digits) and 4-digit years (1300-1500, 1900-2100) unless currency-forced. */
+    /* Skip short numbers (<4 digits), 4-digit years unless currency-forced,
+     * and 10-digit national IDs / mobiles without leading zero unless currency-forced. */
     if (int_len < 4) return false;
+    if (!force_short && int_len == 10) return false;
     if (int_len == 4 && !force_short) {
         int val = atoi(int_part);
         if ((val >= 1300 && val <= 1500) || (val >= 1900 && val <= 2100)) {
@@ -276,15 +296,15 @@ size_t kh_persian_format_sentence_ex(const char *in, char *out, size_t out_cap,
         char formatted[256];
         bool next_is_currency = ((int)i + 1 < tok_count) && kh_persian_is_currency_word(tokens[i + 1]);
 
-        if (format_amounts &&
+        if (format_amounts && next_is_currency &&
             kh_persian_format_amount(tokens[i], formatted, sizeof(formatted),
-                                     convert_digits, next_is_currency)) {
+                                     convert_digits, true)) {
             if (out_len > 0 && out_len + 1 < out_cap) out[out_len++] = ' ';
-            out_len += (size_t)snprintf(out + out_len, out_cap - out_len, "%s", formatted);
+            out_len = append_str_safe(out, out_len, out_cap, formatted);
         } else if (apply_zwnj && (int)i + 1 < tok_count &&
                    kh_persian_try_join_zwnj(tokens[i], tokens[i + 1], joined, sizeof(joined))) {
             if (out_len > 0 && out_len + 1 < out_cap) out[out_len++] = ' ';
-            out_len += (size_t)snprintf(out + out_len, out_cap - out_len, "%s", joined);
+            out_len = append_str_safe(out, out_len, out_cap, joined);
             i++;
         } else {
             const char *tok_out = tokens[i];
@@ -293,7 +313,7 @@ size_t kh_persian_format_sentence_ex(const char *in, char *out, size_t out_cap,
                 tok_out = formatted;
             }
             if (out_len > 0 && out_len + 1 < out_cap) out[out_len++] = ' ';
-            out_len += (size_t)snprintf(out + out_len, out_cap - out_len, "%s", tok_out);
+            out_len = append_str_safe(out, out_len, out_cap, tok_out);
         }
         if (out_len >= out_cap - 1) break;
     }

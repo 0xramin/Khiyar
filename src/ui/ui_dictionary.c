@@ -47,7 +47,8 @@ void kh_ui_draw_dictionary(cui_ctx *ui, kh_app_state_t *s) {
             bool submit = (flags & CUI_SUBMITTED) != 0;
             if (cui_button(ui, kh_tr(s, "افزودن", "Add"), .icon = CUI_ICON_PLUS, .variant = CUI_BUTTON_PRIMARY) || submit) {
                 if (s->new_exception[0] != '\0' && kh_config_add_exception(&s->cfg, s->new_exception)) {
-                    kh_dict_add(&s->dict, s->new_exception, KH_WORD_IGNORE, 0);
+                    if (s->platform) kh_platform_sync_config(s->platform, &s->cfg);
+                    else kh_config_apply_exceptions_to_dict(&s->cfg, &s->dict);
                     s->new_exception[0] = '\0';
                     s->dirty = true;
                 }
@@ -63,8 +64,9 @@ void kh_ui_draw_dictionary(cui_ctx *ui, kh_app_state_t *s) {
                 if (cui_status_tag(ui, s->cfg.exceptions[i], CUI_TAG_CUSTOM,
                                    .icon = CUI_ICON_TAG, .tone = CUI_TONE_TEAL,
                                    .size = CUI_SIZE_SM, .removable = true)) {
-                    kh_dict_clear_flag(&s->dict, s->cfg.exceptions[i], KH_WORD_IGNORE);
                     kh_config_remove_exception(&s->cfg, i);
+                    if (s->platform) kh_platform_sync_config(s->platform, &s->cfg);
+                    else kh_config_apply_exceptions_to_dict(&s->cfg, &s->dict);
                     s->dirty = true;
                     cui_pop_id(ui);
                     break;

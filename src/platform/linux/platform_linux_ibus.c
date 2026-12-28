@@ -182,7 +182,16 @@ static kh_key_t linux_keycode_to_kh(guint kc) {
         case 28: return KH_KEY_ENTER;
         case 15: return KH_KEY_TAB;
         case 14: return KH_KEY_BACKSPACE;
+        case 1:  return KH_KEY_ESCAPE;
+        case 58: return KH_KEY_CAPSLOCK;
         case 119: return KH_KEY_PAUSE;
+        case 102: return KH_KEY_HOME;
+        case 103: return KH_KEY_UP;
+        case 105: return KH_KEY_LEFT;
+        case 106: return KH_KEY_RIGHT;
+        case 107: return KH_KEY_END;
+        case 108: return KH_KEY_DOWN;
+        case 111: return KH_KEY_DELETE;
         default: return KH_KEY_NONE;
     }
 }
@@ -224,10 +233,10 @@ static bool ibus_handle_clipboard_selection(IBusEngine *engine, kh_platform_t *p
     char saved[4096];
     char converted[4096];
     kh_lang_t target = KH_LANG_UNKNOWN;
-    if (!kh_linux_clipboard_get(saved, sizeof(saved)) || saved[0] == '\0') return false;
+    if (!kh_linux_primary_selection_get(saved, sizeof(saved)) || saved[0] == '\0') return false;
     pthread_mutex_lock(&plat->lock);
     if (smart_non_dict) {
-        kh_engine_convert_selection_smart(plat->engine, saved, converted, sizeof(converted), &target);
+        kh_engine_convert_selection_smart(plat->engine, saved, true, converted, sizeof(converted), &target);
     } else {
         kh_engine_convert_selection(plat->engine, saved, converted, sizeof(converted), &target);
     }
@@ -312,7 +321,6 @@ static gboolean khiyar_ibus_process_key(IBusEngine *engine, guint keyval, guint 
         ev.mods |= KH_MOD_HOLD_FA;
     }
     ev.codepoint = ibus_keyval_to_unicode(keyval);
-    ev.timestamp_ms = kh_linux_now_ms();
 
     /* Global Pause/Resume hotkey works even when paused */
     if (kh_hotkey_matches(plat->config.hk_pause_resume, ev.key, ev.mods)) {
@@ -331,7 +339,7 @@ static gboolean khiyar_ibus_process_key(IBusEngine *engine, guint keyval, guint 
     }
     if (kh_hotkey_matches(plat->config.hk_add_selected_dict, ev.key, ev.mods)) {
         char word[128];
-        if (kh_linux_clipboard_get(word, sizeof(word)) && word[0] != '\0') {
+        if (kh_linux_primary_selection_get(word, sizeof(word)) && word[0] != '\0') {
             if (plat->cb.on_add_exception) plat->cb.on_add_exception(word, plat->user);
             return TRUE;
         }
@@ -340,18 +348,30 @@ static gboolean khiyar_ibus_process_key(IBusEngine *engine, guint keyval, guint 
         pthread_mutex_lock(&plat->lock);
         act = kh_engine_undo_last(plat->engine, plat->config.learn_from_undo);
         pthread_mutex_unlock(&plat->lock);
+        if (act.learned_exception[0] != '\0' && plat->cb.on_add_exception) {
+            plat->cb.on_add_exception(act.learned_exception, plat->user);
+        }
         if (act.kind == KH_ACTION_REPLACE) {
             if (act.backspace_count > 0) {
                 ibus_engine_delete_surrounding_text(engine, -act.backspace_count, (guint)act.backspace_count);
             }
             ibus_engine_commit_text(engine, ibus_text_new_from_string(act.replacement));
+            if (act.trailing_key == KH_KEY_ENTER) {
+                ibus_engine_forward_key_event(engine, 0xFF0Du, 28, 0);
+            } else if (act.trailing_key == KH_KEY_TAB) {
+                ibus_engine_forward_key_event(engine, 0xFF09u, 15, 0);
+            }
             return TRUE;
         }
     }
 
     pthread_mutex_lock(&plat->lock);
-    act = kh_engine_on_key(plat->engine, ev);
+    act = kh_engine_on_key_at(plat->engine, ev, kh_linux_now_ms());
     pthread_mutex_unlock(&plat->lock);
+
+    if (act.learned_exception[0] != '\0' && plat->cb.on_add_exception) {
+        plat->cb.on_add_exception(act.learned_exception, plat->user);
+    }
 
     if (act.kind == KH_ACTION_INSERT_CHAR) {
         ibus_engine_commit_text(engine, ibus_text_new_from_string(act.replacement));
@@ -368,9 +388,8 @@ static gboolean khiyar_ibus_process_key(IBusEngine *engine, guint keyval, guint 
         return act.swallow_trigger ? TRUE : FALSE;
     }
     if (act.kind == KH_ACTION_REPLACE) {
-        int del_chars = act.backspace_count > 0 ? (act.backspace_count - 1) : 0;
-        if (del_chars > 0) {
-            ibus_engine_delete_surrounding_text(engine, -del_chars, (guint)del_chars);
+        if (act.backspace_count > 0) {
+            ibus_engine_delete_surrounding_text(engine, -act.backspace_count, (guint)act.backspace_count);
         }
         if (act.paragraph_dir == KH_PARA_RTL) {
             ibus_engine_commit_text(engine, ibus_text_new_from_string("\xE2\x80\x8F"));
@@ -378,6 +397,11 @@ static gboolean khiyar_ibus_process_key(IBusEngine *engine, guint keyval, guint 
             ibus_engine_commit_text(engine, ibus_text_new_from_string("\xE2\x80\x8E"));
         }
         ibus_engine_commit_text(engine, ibus_text_new_from_string(act.replacement));
+        if (act.trailing_key == KH_KEY_ENTER) {
+            ibus_engine_forward_key_event(engine, 0xFF0Du, 28, 0);
+        } else if (act.trailing_key == KH_KEY_TAB) {
+            ibus_engine_forward_key_event(engine, 0xFF09u, 15, 0);
+        }
         if (plat->config.auto_switch_layout && act.switch_layout && act.to_lang != KH_LANG_UNKNOWN) {
             kh_linux_switch_layout(act.to_lang);
         }
@@ -456,7 +480,18 @@ void kh_platform_sync_config(kh_platform_t *plat, const kh_config_t *cfg) {
     pthread_mutex_lock(&plat->lock);
     plat->config = *cfg;
     kh_engine_update_config(plat->engine, cfg);
+    if (plat->engine && plat->engine->dict) {
+        kh_config_apply_exceptions_to_dict(cfg, plat->engine->dict);
+    }
     pthread_mutex_unlock(&plat->lock);
+}
+
+void kh_platform_lock(kh_platform_t *plat) {
+    if (plat) pthread_mutex_lock(&plat->lock);
+}
+
+void kh_platform_unlock(kh_platform_t *plat) {
+    if (plat) pthread_mutex_unlock(&plat->lock);
 }
 
 void kh_platform_set_enabled(kh_platform_t *plat, bool enabled) {

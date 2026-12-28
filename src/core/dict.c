@@ -151,6 +151,16 @@ void kh_dict_clear_flag(kh_dict_t *dict, const char *word, uint32_t flag) {
     }
 }
 
+void kh_dict_clear_all_flag(kh_dict_t *dict, uint32_t flag) {
+    size_t i;
+    if (!dict || !dict->slots) return;
+    for (i = 0; i < dict->capacity; i++) {
+        if (dict->slots[i].key) {
+            dict->slots[i].flags &= ~flag;
+        }
+    }
+}
+
 bool kh_dict_lookup(const kh_dict_t *dict, const char *word, kh_dict_info_t *out_info) {
     char norm[256];
     uint32_t h;

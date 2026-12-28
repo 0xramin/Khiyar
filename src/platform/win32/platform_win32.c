@@ -155,6 +155,8 @@ struct kh_platform {
     /* Background UIA focus monitor */
     HANDLE uia_thread;
     HANDLE uia_event;
+    HWND last_fg;
+    volatile LONG uia_stale;
     volatile LONG password_focused;
     volatile LONG payment_focused;
     volatile LONG non_text_focused;
@@ -336,6 +338,7 @@ static DWORD WINAPI uia_thread_main(LPVOID param) {
             InterlockedExchange(&plat->password_focused, is_pw ? 1 : 0);
             InterlockedExchange(&plat->payment_focused, fi.is_payment ? 1 : 0);
             InterlockedExchange(&plat->non_text_focused, fi.is_non_text ? 1 : 0);
+            InterlockedExchange(&plat->uia_stale, 0);
         }
     }
 
@@ -519,6 +522,26 @@ static void send_replacement_action(kh_platform_t *plat, const kh_action_t *act)
         }
     }
 
+    if (act->trailing_key == KH_KEY_ENTER || act->trailing_key == KH_KEY_TAB) {
+        WORD tvk = (act->trailing_key == KH_KEY_ENTER) ? VK_RETURN : VK_TAB;
+        if (count + 2 > 512 && count > 0) {
+            SendInput(count, inputs, sizeof(INPUT));
+            count = 0;
+        }
+        memset(&inputs[count], 0, sizeof(INPUT));
+        inputs[count].type = INPUT_KEYBOARD;
+        inputs[count].ki.wVk = tvk;
+        inputs[count].ki.dwExtraInfo = KH_INJECT_TAG;
+        count++;
+
+        memset(&inputs[count], 0, sizeof(INPUT));
+        inputs[count].type = INPUT_KEYBOARD;
+        inputs[count].ki.wVk = tvk;
+        inputs[count].ki.dwFlags = KEYEVENTF_KEYUP;
+        inputs[count].ki.dwExtraInfo = KH_INJECT_TAG;
+        count++;
+    }
+
     if (count > 0) {
         SendInput(count, inputs, sizeof(INPUT));
     }
@@ -590,20 +613,32 @@ static bool clipboard_write_utf8(const char *utf8) {
 
 static void handle_selection_convert(kh_platform_t *plat, bool smart_non_dict_only) {
     char *saved_clip;
-    char *selected;
+    char *selected = NULL;
     char converted[4096];
     kh_lang_t target = KH_LANG_UNKNOWN;
     bool ok = false;
+    bool clip_changed = false;
+    DWORD seq0;
+    int wait_i;
     HWND fg = GetForegroundWindow();
 
     InterlockedExchange(&plat->injecting, 1);
 
     saved_clip = clipboard_read_utf8();
+    seq0 = GetClipboardSequenceNumber();
     release_common_modifiers();
     send_key_chord(VK_CONTROL, 'C');
-    Sleep(60);
+    for (wait_i = 0; wait_i < 8; wait_i++) {
+        Sleep(10);
+        if (GetClipboardSequenceNumber() != seq0) {
+            clip_changed = true;
+            break;
+        }
+    }
 
-    selected = clipboard_read_utf8();
+    if (clip_changed) {
+        selected = clipboard_read_utf8();
+    }
     if (selected && selected[0] != '\0') {
         EnterCriticalSection(&plat->lock);
         ok = kh_engine_convert_selection_smart(plat->engine, selected, smart_non_dict_only,
@@ -644,15 +679,27 @@ static void handle_selection_convert(kh_platform_t *plat, bool smart_non_dict_on
 
 static void handle_add_selected_to_dict(kh_platform_t *plat) {
     char *saved_clip;
-    char *selected;
+    char *selected = NULL;
+    bool clip_changed = false;
+    DWORD seq0;
+    int wait_i;
 
     InterlockedExchange(&plat->injecting, 1);
     saved_clip = clipboard_read_utf8();
+    seq0 = GetClipboardSequenceNumber();
     release_common_modifiers();
     send_key_chord(VK_CONTROL, 'C');
-    Sleep(60);
+    for (wait_i = 0; wait_i < 8; wait_i++) {
+        Sleep(10);
+        if (GetClipboardSequenceNumber() != seq0) {
+            clip_changed = true;
+            break;
+        }
+    }
 
-    selected = clipboard_read_utf8();
+    if (clip_changed) {
+        selected = clipboard_read_utf8();
+    }
     if (selected && selected[0] != '\0') {
         char word[KH_MAX_ITEM_LEN];
         char *p = selected;
@@ -765,6 +812,16 @@ static LRESULT CALLBACK low_level_kb_proc(int code, WPARAM wParam, LPARAM lParam
                         return CallNextHookEx(NULL, code, wParam, lParam);
                     }
 
+                    /* Reset engine and trigger immediate UIA re-check on foreground window switch (e.g. Alt+Tab). */
+                    if (fg != plat->last_fg) {
+                        plat->last_fg = fg;
+                        EnterCriticalSection(&plat->lock);
+                        kh_engine_reset(plat->engine);
+                        LeaveCriticalSection(&plat->lock);
+                        InterlockedExchange(&plat->uia_stale, 1);
+                        if (plat->uia_event) SetEvent(plat->uia_event);
+                    }
+
                     /* Global Selection Convert / Smart Non-Dict / Add-to-Dict hotkeys */
                     if (kh_hotkey_matches(cfg_snap.hk_convert_selection, k, raw_mods) ||
                         (k == KH_KEY_PAUSE && shift_down && !ctrl_down && !alt_down)) {
@@ -780,22 +837,24 @@ static LRESULT CALLBACK low_level_kb_proc(int code, WPARAM wParam, LPARAM lParam
                         return 1;
                     }
 
-                    if (k == KH_KEY_TAB || k == KH_KEY_ENTER) {
-                        if (plat->uia_event) SetEvent(plat->uia_event);
-                    }
-
-                    /* Password, Payment, and Non-Text Target Guards */
-                    if ((cfg_snap.protect_passwords &&
-                         (InterlockedCompareExchange(&plat->password_focused, 0, 0) != 0 ||
-                          is_win32_edit_password(fg))) ||
-                        (cfg_snap.protect_payment_fields &&
-                         InterlockedCompareExchange(&plat->payment_focused, 0, 0) != 0) ||
-                        (cfg_snap.keep_non_text_untouched &&
-                         InterlockedCompareExchange(&plat->non_text_focused, 0, 0) != 0)) {
-                        EnterCriticalSection(&plat->lock);
-                        kh_engine_reset(plat->engine);
-                        LeaveCriticalSection(&plat->lock);
-                        return CallNextHookEx(NULL, code, wParam, lParam);
+                    /* Password, Payment, and Non-Text Target Guards (also hold off while UIA is re-probing a focus change) */
+                    {
+                        bool guards_on = cfg_snap.protect_passwords || cfg_snap.protect_payment_fields ||
+                                         cfg_snap.keep_non_text_untouched;
+                        bool uia_pending = guards_on && (InterlockedCompareExchange(&plat->uia_stale, 0, 0) != 0);
+                        if (uia_pending ||
+                            (cfg_snap.protect_passwords &&
+                             (InterlockedCompareExchange(&plat->password_focused, 0, 0) != 0 ||
+                              is_win32_edit_password(fg))) ||
+                            (cfg_snap.protect_payment_fields &&
+                             InterlockedCompareExchange(&plat->payment_focused, 0, 0) != 0) ||
+                            (cfg_snap.keep_non_text_untouched &&
+                             InterlockedCompareExchange(&plat->non_text_focused, 0, 0) != 0)) {
+                            EnterCriticalSection(&plat->lock);
+                            kh_engine_reset(plat->engine);
+                            LeaveCriticalSection(&plat->lock);
+                            return CallNextHookEx(NULL, code, wParam, lParam);
+                        }
                     }
 
                     if (get_foreground_process_name(fg, proc_name, sizeof(proc_name))) {
@@ -847,6 +906,15 @@ static LRESULT CALLBACK low_level_kb_proc(int code, WPARAM wParam, LPARAM lParam
                         act = kh_engine_on_key_at(plat->engine, ev, now_ms);
                         LeaveCriticalSection(&plat->lock);
 
+                        if (k == KH_KEY_TAB || k == KH_KEY_ENTER) {
+                            InterlockedExchange(&plat->uia_stale, 1);
+                            if (plat->uia_event) SetEvent(plat->uia_event);
+                        }
+
+                        if (act.learned_exception[0] != '\0' && plat->cb.on_add_exception) {
+                            plat->cb.on_add_exception(act.learned_exception, plat->user);
+                        }
+
                         if (act.kind != KH_ACTION_NONE) {
                             kh_action_t *copy = (kh_action_t *)malloc(sizeof(kh_action_t));
                             if (copy) {
@@ -872,6 +940,7 @@ static LRESULT CALLBACK low_level_mouse_proc(int code, WPARAM wParam, LPARAM lPa
         EnterCriticalSection(&plat->lock);
         kh_engine_reset(plat->engine);
         LeaveCriticalSection(&plat->lock);
+        InterlockedExchange(&plat->uia_stale, 1);
         if (plat->uia_event) SetEvent(plat->uia_event);
     }
     return CallNextHookEx(NULL, code, wParam, lParam);
@@ -1099,7 +1168,18 @@ void kh_platform_sync_config(kh_platform_t *plat, const kh_config_t *cfg) {
     EnterCriticalSection(&plat->lock);
     plat->config = *cfg;
     kh_engine_update_config(plat->engine, cfg);
+    if (plat->engine && plat->engine->dict) {
+        kh_config_apply_exceptions_to_dict(cfg, plat->engine->dict);
+    }
     LeaveCriticalSection(&plat->lock);
+}
+
+void kh_platform_lock(kh_platform_t *plat) {
+    if (plat) EnterCriticalSection(&plat->lock);
+}
+
+void kh_platform_unlock(kh_platform_t *plat) {
+    if (plat) LeaveCriticalSection(&plat->lock);
 }
 
 void kh_platform_set_enabled(kh_platform_t *plat, bool enabled) {

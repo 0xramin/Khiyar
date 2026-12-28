@@ -6,7 +6,7 @@
   <version>@PROJECT_VERSION@</version>
   <author>Khiyar Contributors</author>
   <license>MIT</license>
-  <homepage>https://github.com/0xramin/CUI</homepage>
+  <homepage>https://github.com/0xramin/Khiyar</homepage>
   <textdomain>khiyar</textdomain>
   <engines>
     <engine>

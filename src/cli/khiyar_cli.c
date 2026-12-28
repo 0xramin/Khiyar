@@ -79,9 +79,15 @@ int main(int argc, char **argv) {
         int i;
         size_t pos = 0;
         joined[0] = '\0';
-        for (i = 1; i < argc; i++) {
+        for (i = 1; i < argc && pos + 1 < sizeof(joined); i++) {
+            size_t alen, avail;
             if (i > 1 && pos + 1 < sizeof(joined)) joined[pos++] = ' ';
-            pos += (size_t)snprintf(joined + pos, sizeof(joined) - pos, "%s", argv[i]);
+            alen = strlen(argv[i]);
+            avail = (sizeof(joined) - 1) - pos;
+            if (alen > avail) alen = avail;
+            memcpy(joined + pos, argv[i], alen);
+            pos += alen;
+            joined[pos] = '\0';
         }
         kh_engine_process_text(&eng, joined, KH_LANG_UNKNOWN, out, sizeof(out));
         printf("%s\n", out);

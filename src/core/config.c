@@ -51,7 +51,7 @@ void kh_config_set_defaults(kh_config_t *cfg) {
     cfg->normalize_arabic = true;
     cfg->convert_punctuation = true;
     cfg->convert_digits = false;
-    cfg->format_amounts = true;
+    cfg->format_amounts = false;
     cfg->stabilize_bidi = true;
     cfg->auto_paragraph_dir = false;
     cfg->word_form_recognition = true;
@@ -150,6 +150,7 @@ bool kh_config_remove_exception(kh_config_t *cfg, int index) {
 void kh_config_apply_exceptions_to_dict(const kh_config_t *cfg, kh_dict_t *dict) {
     int i;
     if (!cfg || !dict) return;
+    kh_dict_clear_all_flag(dict, KH_WORD_IGNORE);
     for (i = 0; i < cfg->exception_count; i++) {
         kh_dict_add(dict, cfg->exceptions[i], KH_WORD_IGNORE, 0);
     }

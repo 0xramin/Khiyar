@@ -17,15 +17,17 @@ typedef enum kh_action_kind {
 
 typedef struct kh_action {
     kh_action_kind_t kind;
-    int backspace_count;               /* Number of codepoints to erase before inserting replacement. */
+    int backspace_count;               /* Exact codepoints ALREADY in editor to erase before inserting replacement. */
     char original[128];
     char replacement[KH_MAX_WORD_BYTES];
     kh_lang_t from_lang;
     kh_lang_t to_lang;
     bool switch_layout;
     bool swallow_trigger;              /* If true, OS hook should block the triggering key. */
+    kh_key_t trailing_key;             /* Optional Enter/Tab key to re-emit after replacement is inserted. */
     kh_para_dir_t paragraph_dir;       /* Optional RTL/LTR paragraph direction hint. */
     bool manual;
+    char learned_exception[KH_MAX_ITEM_LEN]; /* Non-empty when Undo/Ctrl+Z learned an exception to persist. */
 } kh_action_t;
 
 typedef struct kh_engine {
@@ -65,6 +67,8 @@ typedef struct kh_engine {
     char last_auto_replaced[KH_MAX_WORD_BYTES];
     kh_lang_t last_auto_from_lang;
     int last_auto_trailing_chars;
+    uint32_t last_auto_trailing_cp;
+    kh_key_t last_auto_trailing_key;
     uint64_t last_auto_time_ms;
 } kh_engine_t;
 

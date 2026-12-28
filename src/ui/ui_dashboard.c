@@ -179,28 +179,38 @@ void kh_ui_draw_dashboard(cui_ctx *ui, kh_app_state_t *s) {
         if (cui_input(ui, "sandbox_input", s->sandbox_in, sizeof(s->sandbox_in),
                       .placeholder = kh_tr(s, "مثال: sghl fh git ;hv ld ;kl یا 1500000 تومان", "Try: sghl fh git ;hv ld ;kl"),
                       .icon = CUI_ICON_KEYBOARD) & CUI_CHANGED) {
+            kh_platform_lock(s->platform);
             s->sandbox_conversions = kh_engine_process_text(
                 &s->engine, s->sandbox_in, KH_LANG_UNKNOWN,
                 s->sandbox_out, sizeof(s->sandbox_out));
+            kh_platform_unlock(s->platform);
         }
 
         cui_row(ui, .gap = 8, .wrap = true) {
             if (cui_button(ui, "sghl fh git ;hv ld ;kl", .variant = CUI_BUTTON_OUTLINE, .size = CUI_SIZE_SM)) {
                 snprintf(s->sandbox_in, sizeof(s->sandbox_in), "sghl fh git ;hv ld ;kl");
+                kh_platform_lock(s->platform);
                 s->sandbox_conversions = kh_engine_process_text(&s->engine, s->sandbox_in, KH_LANG_UNKNOWN, s->sandbox_out, sizeof(s->sandbox_out));
+                kh_platform_unlock(s->platform);
             }
             if (cui_button(ui, kh_tr(s, "من می روم کتاب ها", "ZWNJ Sample"), .variant = CUI_BUTTON_OUTLINE, .size = CUI_SIZE_SM)) {
                 snprintf(s->sandbox_in, sizeof(s->sandbox_in), "من می روم کتاب ها");
+                kh_platform_lock(s->platform);
                 s->sandbox_conversions = kh_engine_process_text(&s->engine, s->sandbox_in, KH_LANG_UNKNOWN, s->sandbox_out, sizeof(s->sandbox_out));
+                kh_platform_unlock(s->platform);
             }
             if (cui_button(ui, kh_tr(s, "قیمت 1500000 تومان", "Amount Sample"), .variant = CUI_BUTTON_OUTLINE, .size = CUI_SIZE_SM)) {
                 snprintf(s->sandbox_in, sizeof(s->sandbox_in), "قیمت 1500000 تومان");
+                kh_platform_lock(s->platform);
                 s->sandbox_conversions = kh_engine_process_text(&s->engine, s->sandbox_in, KH_LANG_UNKNOWN, s->sandbox_out, sizeof(s->sandbox_out));
+                kh_platform_unlock(s->platform);
             }
             if (cui_button(ui, kh_tr(s, "تبدیل کل متن", "Flip All"), .icon = CUI_ICON_REFRESH_CW,
                            .variant = CUI_BUTTON_SECONDARY, .size = CUI_SIZE_SM)) {
                 kh_lang_t t = KH_LANG_UNKNOWN;
+                kh_platform_lock(s->platform);
                 kh_engine_convert_selection(&s->engine, s->sandbox_in, s->sandbox_out, sizeof(s->sandbox_out), &t);
+                kh_platform_unlock(s->platform);
             }
         }
 

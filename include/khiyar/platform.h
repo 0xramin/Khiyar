@@ -49,6 +49,8 @@ kh_platform_t *kh_platform_start(kh_engine_t *engine, const kh_config_t *cfg,
 
 void kh_platform_stop(kh_platform_t *plat);
 void kh_platform_sync_config(kh_platform_t *plat, const kh_config_t *cfg);
+void kh_platform_lock(kh_platform_t *plat);
+void kh_platform_unlock(kh_platform_t *plat);
 void kh_platform_set_enabled(kh_platform_t *plat, bool enabled);
 void kh_platform_hide_to_tray(kh_platform_t *plat);
 void kh_platform_show_from_tray(kh_platform_t *plat);
