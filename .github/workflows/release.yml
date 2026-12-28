@@ -1,0 +1,148 @@
+name: Release Build
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Windows (x64)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Clone CUI
+        run: git clone --depth 1 https://github.com/0xramin/CUI.git third_party/CUI
+
+      - name: Configure
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Run C99 Core Tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Package Windows Release
+        shell: pwsh
+        run: |
+          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'v0.1.0' }
+          $stage = "dist/Khiyar-$tag-win-x64"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item build/Release/Khiyar.exe $stage/
+          Copy-Item build/Release/khiyar_cli.exe $stage/
+          Copy-Item -Recurse build/Release/assets $stage/assets
+          Copy-Item LICENSE, README.md $stage/
+          Compress-Archive -Path "$stage/*" -DestinationPath "dist/Khiyar-$tag-win-x64.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: khiyar-win-x64
+          path: dist/*.zip
+
+  build-linux:
+    name: Linux (x64 IBus + ASan/UBSan + evdev check)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build pkg-config \
+            libx11-dev libxrandr-dev libxcursor-dev libxi-dev libgl-dev \
+            libibus-1.0-dev libglib2.0-dev
+
+      - name: Clone CUI
+        run: git clone --depth 1 https://github.com/0xramin/CUI.git third_party/CUI
+
+      - name: Build & Test (ASan + UBSan Core)
+        run: |
+          cmake -S . -B build-san -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+            -DKHIYAR_BUILD_UI=OFF -DKHIYAR_BUILD_CLI=OFF \
+            -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+          cmake --build build-san
+          ctest --test-dir build-san --output-on-failure
+
+      - name: Compile-Check Experimental evdev Backend
+        run: |
+          cmake -S . -B build-evdev -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DKHIYAR_LINUX_BACKEND=evdev -DKHIYAR_BUILD_UI=OFF
+          cmake --build build-evdev
+          ctest --test-dir build-evdev --output-on-failure
+
+      - name: Configure & Build Release (IBus)
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+
+      - name: Package Linux Release
+        run: |
+          TAG="${GITHUB_REF_NAME:-v0.1.0}"
+          if [ "${GITHUB_REF_TYPE}" != "tag" ]; then TAG="v0.1.0"; fi
+          STAGE="dist/Khiyar-${TAG}-linux-x64"
+          mkdir -p "${STAGE}"
+          cp build/khiyar build/khiyar_cli build/khiyar.ibus.xml LICENSE README.md "${STAGE}/"
+          cp -r assets "${STAGE}/assets"
+          tar -czf "dist/Khiyar-${TAG}-linux-x64.tar.gz" -C dist "Khiyar-${TAG}-linux-x64"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: khiyar-linux-x64
+          path: dist/*.tar.gz
+
+  build-macos:
+    name: macOS (arm64)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Clone CUI
+        run: git clone --depth 1 https://github.com/0xramin/CUI.git third_party/CUI
+
+      - name: Configure & Build Release
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j 4
+          ctest --test-dir build --output-on-failure
+
+      - name: Package macOS Release
+        run: |
+          TAG="${GITHUB_REF_NAME:-v0.1.0}"
+          if [ "${GITHUB_REF_TYPE}" != "tag" ]; then TAG="v0.1.0"; fi
+          STAGE="dist/Khiyar-${TAG}-macos-arm64"
+          mkdir -p "${STAGE}"
+          cp build/khiyar build/khiyar_cli LICENSE README.md "${STAGE}/"
+          cp -r assets "${STAGE}/assets"
+          tar -czf "dist/Khiyar-${TAG}-macos-arm64.tar.gz" -C dist "Khiyar-${TAG}-macos-arm64"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: khiyar-macos-arm64
+          path: dist/*.tar.gz
+
+  release:
+    name: Publish GitHub Release
+    needs: [build-windows, build-linux, build-macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            artifacts/*.zip
+            artifacts/*.tar.gz

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.14)
 
 project(Khiyar
-    VERSION 0.3.0
+    VERSION 0.1.0
     DESCRIPTION "Cross-platform smart Persian/English typing assistant in C99 + CUI"
     LANGUAGES C)
 

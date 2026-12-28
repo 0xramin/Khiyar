@@ -13,9 +13,8 @@ Cross-platform smart Persian/English typing assistant written in **C99**, with a
 ## Build
 
 ```sh
-# 1. Clone 0xramin/CUI (tested with commit 9c5ae12) into third_party/CUI
-git clone https://github.com/0xramin/CUI.git third_party/CUI
-git -C third_party/CUI checkout 9c5ae12
+# 1. Clone 0xramin/CUI into third_party/CUI
+git clone --depth 1 https://github.com/0xramin/CUI.git third_party/CUI
 
 # 2. (Optional) Re-fetch open-source dictionaries & Vazirmatn font
 python3 tools/fetch_assets.py

@@ -198,7 +198,7 @@ bool kh_updater_check_github(const char *github_repo, const char *current_versio
         snprintf(apipath, sizeof(apipath), "/repos/%s/releases/latest", github_repo);
         MultiByteToWideChar(CP_UTF8, 0, apipath, -1, wpath, 256);
 
-        hSession = WinHttpOpen(L"Khiyar/" L"0.3.0",
+        hSession = WinHttpOpen(L"Khiyar/0.1.0",
                                WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                                WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
         if (hSession) {

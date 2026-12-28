@@ -9,7 +9,7 @@
 extern "C" {
 #endif
 
-#define KH_VERSION_STRING  "0.3.0"
+#define KH_VERSION_STRING  "0.1.0"
 #define KH_MAX_WORD_KEYS   64
 #define KH_MAX_WORD_BYTES  256
 #define KH_MAX_LIST_ITEMS  64
