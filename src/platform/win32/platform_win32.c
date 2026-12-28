@@ -333,12 +333,22 @@ static DWORD WINAPI uia_thread_main(LPVOID param) {
         if (InterlockedCompareExchange(&plat->running, 0, 0) == 0) break;
         {
             HWND fg = GetForegroundWindow();
-            kh_uia_focus_info_t fi = uia_query_focused(uia);
-            bool is_pw = fi.is_password || is_win32_edit_password(fg);
-            InterlockedExchange(&plat->password_focused, is_pw ? 1 : 0);
-            InterlockedExchange(&plat->payment_focused, fi.is_payment ? 1 : 0);
-            InterlockedExchange(&plat->non_text_focused, fi.is_non_text ? 1 : 0);
-            InterlockedExchange(&plat->uia_stale, 0);
+            DWORD fg_pid = 0;
+            if (fg) GetWindowThreadProcessId(fg, &fg_pid);
+            /* Never run COM UIAutomation against our own process (prevents self-deadlock on Quit). */
+            if (!fg || fg_pid == GetCurrentProcessId()) {
+                InterlockedExchange(&plat->password_focused, 0);
+                InterlockedExchange(&plat->payment_focused, 0);
+                InterlockedExchange(&plat->non_text_focused, 0);
+                InterlockedExchange(&plat->uia_stale, 0);
+            } else {
+                kh_uia_focus_info_t fi = uia_query_focused(uia);
+                bool is_pw = fi.is_password || is_win32_edit_password(fg);
+                InterlockedExchange(&plat->password_focused, is_pw ? 1 : 0);
+                InterlockedExchange(&plat->payment_focused, fi.is_payment ? 1 : 0);
+                InterlockedExchange(&plat->non_text_focused, fi.is_non_text ? 1 : 0);
+                InterlockedExchange(&plat->uia_stale, 0);
+            }
         }
     }
 
@@ -981,6 +991,9 @@ static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
             DestroyMenu(menu);
             return 0;
         }
+    } else if (msg == WM_KH_QUIT_THR) {
+        PostQuitMessage(0);
+        return 0;
     } else if (msg == WM_KH_SHOW_EXISTING && plat) {
         if (plat->app_hwnd) {
             ShowWindow(plat->app_hwnd, SW_SHOW);
@@ -1138,29 +1151,40 @@ kh_platform_t *kh_platform_start(kh_engine_t *engine, const kh_config_t *cfg,
 }
 
 void kh_platform_stop(kh_platform_t *plat) {
+    bool threads_exited = true;
     if (!plat) return;
     InterlockedExchange(&plat->running, 0);
     if (plat->uia_event) SetEvent(plat->uia_event);
     if (plat->hook_thread) {
+        /* Post to tray_hwnd (never dropped like PostThreadMessage) AND thread queue. */
+        if (plat->tray_hwnd) {
+            PostMessageW(plat->tray_hwnd, WM_KH_QUIT_THR, 0, 0);
+        }
         if (plat->hook_tid) {
             PostThreadMessageW(plat->hook_tid, WM_KH_QUIT_THR, 0, 0);
         }
-        WaitForSingleObject(plat->hook_thread, 2000);
+        if (WaitForSingleObject(plat->hook_thread, 500) != WAIT_OBJECT_0) {
+            threads_exited = false;
+        }
         CloseHandle(plat->hook_thread);
         plat->hook_thread = NULL;
     }
     if (plat->uia_thread) {
-        WaitForSingleObject(plat->uia_thread, 1500);
+        if (WaitForSingleObject(plat->uia_thread, 200) != WAIT_OBJECT_0) {
+            threads_exited = false;
+        }
         CloseHandle(plat->uia_thread);
         plat->uia_thread = NULL;
     }
-    if (plat->uia_event) {
-        CloseHandle(plat->uia_event);
-        plat->uia_event = NULL;
-    }
     if (g_plat == plat) g_plat = NULL;
-    DeleteCriticalSection(&plat->lock);
-    free(plat);
+    if (threads_exited) {
+        if (plat->uia_event) {
+            CloseHandle(plat->uia_event);
+            plat->uia_event = NULL;
+        }
+        DeleteCriticalSection(&plat->lock);
+        free(plat);
+    }
 }
 
 void kh_platform_sync_config(kh_platform_t *plat, const kh_config_t *cfg) {
@@ -1230,6 +1254,26 @@ void kh_platform_show_from_tray(kh_platform_t *plat) {
     ShowWindow(plat->app_hwnd, SW_SHOW);
     ShowWindow(plat->app_hwnd, SW_RESTORE);
     SetForegroundWindow(plat->app_hwnd);
+}
+
+void kh_platform_center_window(void *native_window) {
+    HWND hwnd = (HWND)native_window;
+    RECT wr;
+    HMONITOR mon;
+    MONITORINFO mi;
+    int ww, wh, x, y;
+    if (!hwnd || !GetWindowRect(hwnd, &wr)) return;
+    mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    memset(&mi, 0, sizeof(mi));
+    mi.cbSize = sizeof(mi);
+    if (!GetMonitorInfoW(mon, &mi)) return;
+    ww = wr.right - wr.left;
+    wh = wr.bottom - wr.top;
+    x = mi.rcWork.left + ((mi.rcWork.right - mi.rcWork.left) - ww) / 2;
+    y = mi.rcWork.top  + ((mi.rcWork.bottom - mi.rcWork.top) - wh) / 2;
+    if (x < mi.rcWork.left) x = mi.rcWork.left;
+    if (y < mi.rcWork.top)  y = mi.rcWork.top;
+    SetWindowPos(hwnd, NULL, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 #endif /* _WIN32 */

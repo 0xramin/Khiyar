@@ -465,4 +465,8 @@ void kh_platform_show_from_tray(kh_platform_t *plat) {
     kh_linux_x11_set_visible(plat->native_window, true);
 }
 
+void kh_platform_center_window(void *native_window) {
+    (void)native_window;
+}
+
 #endif /* __linux__ && KHIYAR_LINUX_EVDEV */

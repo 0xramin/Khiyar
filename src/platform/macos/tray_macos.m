@@ -100,6 +100,14 @@ void kh_mac_window_set_visible(void *native_window, bool visible) {
     });
 }
 
+void kh_mac_window_center(void *native_window) {
+    if (!native_window) return;
+    NSWindow *win = (__bridge NSWindow *)native_window;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [win center];
+    });
+}
+
 void kh_mac_activate_existing_instance(void) {
     pid_t self_pid = getpid();
     for (NSRunningApplication *app in [[NSWorkspace sharedWorkspace] runningApplications]) {

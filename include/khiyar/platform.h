@@ -54,6 +54,7 @@ void kh_platform_unlock(kh_platform_t *plat);
 void kh_platform_set_enabled(kh_platform_t *plat, bool enabled);
 void kh_platform_hide_to_tray(kh_platform_t *plat);
 void kh_platform_show_from_tray(kh_platform_t *plat);
+void kh_platform_center_window(void *native_window);
 
 #ifdef __cplusplus
 }

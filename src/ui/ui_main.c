@@ -755,11 +755,15 @@ int main(int argc, char **argv) {
 
     memset(&desc, 0, sizeof(desc));
     desc.title = "Khiyar";
-    desc.width = 1180;
-    desc.height = 760;
-    desc.min_width = 620;
-    desc.min_height = 500;
+    desc.width = 960;
+    desc.height = 640;
+    desc.min_width = 560;
+    desc.min_height = 460;
+#if defined(_WIN32) || defined(__APPLE__)
+    desc.hidden = true; /* center on monitor before first paint to avoid cascade jump */
+#else
     desc.hidden = start_hidden;
+#endif
     desc.renderer = CUI_RENDERER_SOFTWARE;
     desc.custom_title_bar = true;
     desc.app_id = "org.khiyar.Khiyar";
@@ -776,6 +780,8 @@ int main(int argc, char **argv) {
         kh_mutex_destroy(&state.state_lock);
         return 1;
     }
+
+    kh_platform_center_window(cui_app_native_window(state.app));
 
     cui_app_set_intercept_close(state.app, state.cfg.close_to_tray);
     cui_app_set_live_frame(state.app, render_frame, &state);
@@ -794,6 +800,11 @@ int main(int argc, char **argv) {
     state.platform = kh_platform_start(&state.engine, &state.cfg,
                                        cui_app_native_window(state.app),
                                        &cbs, &state);
+#if defined(_WIN32) || defined(__APPLE__)
+    if (!start_hidden && state.platform) {
+        kh_platform_show_from_tray(state.platform);
+    }
+#endif
 
     if (state.cfg.auto_check_updates) {
         kh_app_trigger_update_check(&state);
@@ -803,9 +814,10 @@ int main(int argc, char **argv) {
         render_frame(cui_app_ui(state.app), &state);
     }
 
-    kh_platform_stop(state.platform);
+    if (state.platform) kh_platform_hide_to_tray(state.platform);
     kh_tray_menu_destroy(state.tray_menu);
     state.tray_menu = NULL;
+    kh_platform_stop(state.platform);
     kh_config_save(&state.cfg, state.config_path);
     if (state.logo_tex) {
         cui_image_destroy(cui_app_ui(state.app), state.logo_tex);

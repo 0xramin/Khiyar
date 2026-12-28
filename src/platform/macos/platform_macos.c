@@ -28,6 +28,7 @@ void *kh_mac_status_item_start(const char *icon_path, kh_mac_tray_cb_fn cb, void
 void  kh_mac_status_item_stop(void *handle);
 bool  kh_mac_frontmost_app_name(char *out, size_t cap);
 void  kh_mac_window_set_visible(void *native_window, bool visible);
+void  kh_mac_window_center(void *native_window);
 void  kh_mac_activate_existing_instance(void);
 
 struct kh_platform {
@@ -740,6 +741,10 @@ void kh_platform_release_single_instance(void) {
 void kh_platform_show_from_tray(kh_platform_t *plat) {
     if (!plat) return;
     kh_mac_window_set_visible(plat->native_window, true);
+}
+
+void kh_platform_center_window(void *native_window) {
+    kh_mac_window_center(native_window);
 }
 
 #endif /* __APPLE__ */
