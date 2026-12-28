@@ -23,7 +23,7 @@
 
 **خیار (Khiyar)** یک برنامه‌ی سبک، آفلاین و متن‌باز برای اصلاح خودکار اشتباه چیدمان صفحه‌کلید بین **فارسی و انگلیسی** است. اگر هنگام تایپ فراموش کنید زبان کیبورد را عوض کنید (مثلاً به‌جای «سلام» تایپ کنید `sghl` یا به‌جای `hello` تایپ کنید «اثممخ»)، خیار بلافاصله پس از پایان کلمه آن را اصلاح و چیدمان سیستم را هماهنگ می‌کند.
 
-هسته‌ی پردازش متن به‌طور کامل با زبان **C99** بدون هیچ وابستگی به سیستم‌عامل پیاده‌سازی شده و رابط کاربری دسکتاپ آن با کتابخانه‌ی بومی [**0xramin/CUI**](https://github.com/0xramin/CUI) (با پشتیبانی کامل از OpenType Shaping فارسی و رندرر نرم‌افزاری کم‌مصرف) ساخته شده است.
+هسته‌ی پردازش متن به‌طور کامل با زبان **C99** بدون هیچ وابستگی به سیستم‌عامل پیاده‌سازی شده و رابط کاربری دسکتاپ آن با کتابخانه‌ی بومی [**CUI**](https://github.com/yappologistic/CUI) (با پشتیبانی کامل از OpenType Shaping فارسی و رندرر نرم‌افزاری کم‌مصرف) ساخته شده است.
 
 ## پیش‌نمایش
 
@@ -99,7 +99,7 @@ sudo apt install build-essential cmake ninja-build pkg-config \
 # 1. کلون کردن مخزن خیار و کتابخانه رابط کاربری CUI
 git clone https://github.com/0xramin/Khiyar.git
 cd Khiyar
-git clone --depth 1 https://github.com/0xramin/CUI.git third_party/CUI
+git clone --depth 1 https://github.com/yappologistic/CUI.git third_party/CUI
 
 # 2. پیکربندی و بیلد
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release

@@ -122,7 +122,7 @@ if(KHIYAR_BUILD_TESTS)
     add_test(NAME khiyar_core_tests COMMAND test_core)
 endif()
 
-# --- Desktop UI powered by cloned 0xramin/CUI (with Persian OpenType shaping ON) ---
+# --- Desktop UI powered by CUI (with Persian OpenType shaping ON) ---
 if(KHIYAR_BUILD_UI)
     set(CUI_TEXT_SHAPING ON CACHE BOOL "Enable Persian/Arabic OpenType shaping & BiDi in CUI" FORCE)
     set(CUI_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
