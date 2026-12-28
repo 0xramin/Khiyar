@@ -1,57 +1,173 @@
-# Khiyar (خیار)
+<div align="center">
+  <img src="assets/icons/khiyar.svg" alt="لوگوی خیار" width="84" height="84" />
+  <h1>خیار (Khiyar)</h1>
+  <p>دستیار هوشمند و کراس‌پلتفرم تایپ فارسی و انگلیسی، نوشته‌شده با C99 خالص و رابط کاربری بومی CUI</p>
+  <p>
+    <a href="https://github.com/0xramin/Khiyar/releases">نسخه v0.1.0</a>
+    &nbsp;|&nbsp;
+    <a href="#پیش‌نمایش">پیش‌نمایش</a>
+    &nbsp;|&nbsp;
+    <a href="#ویژگی‌ها">ویژگی‌ها</a>
+    &nbsp;|&nbsp;
+    <a href="#ساخت-از-سورس">ساخت از سورس</a>
+    &nbsp;|&nbsp;
+    <a href="#کلیدهای-میانبر">کلیدهای میانبر</a>
+  </p>
+</div>
 
-Cross-platform smart Persian/English typing assistant written in **C99**, with a native bilingual (Persian RTL / English LTR) desktop UI powered by [**0xramin/CUI**](https://github.com/0xramin/CUI) (`CUI_TEXT_SHAPING=ON`).
+---
 
-## Features
-- **Pure C99 Core (`src/core/`):** Zero OS dependencies. Physical-key dual layout mapping (`ISIRI 9147`, `Windows Legacy`, `macOS Persian`), FNV-1a Hash Table dictionary (121K+ Persian + 35K+ English words + morphological forms), contextual bilingual ambiguity resolution, technical-term protection, automatic Persian **ZWNJ** (`می‌روم`, `کتاب‌ها`), BiDi isolation, Persian digits & amount formatting, quick Backspace Undo, and Ctrl+Z exception learning.
-- **Cross-Platform Backends (`src/platform/`):**
-  - **Windows:** `WH_KEYBOARD_LL` + `WH_MOUSE_LL` + `SendInput(KEYEVENTF_UNICODE)` + COM UIAutomation privacy guards (Password / Payment / Non-Text) + single-instance guard + CUI-styled System Tray popover
-  - **Linux:** Native **IBus Engine** (`libibus-1.0`, Wayland + X11, default) + opt-in **experimental** pure-C `evdev`/`uinput` backend (`-DKHIYAR_LINUX_BACKEND=evdev`; non-grabbing, relies on `Ctrl+Shift+U` for Unicode input) + `StatusNotifierItem` tray + single-instance lock
-  - **macOS:** `CGEventTapCreate` + Carbon `TIS` layout switching + `AXUIElement` / `SecureEventInput` privacy guards + `NSStatusBar` CUI popover + single-instance lock
-- **Native CUI Interface (`src/ui/`):** Collapsible NavigationView sidebar & icon rail, custom CUI-styled floating System Tray menu, live RTL/LTR switching, Light/Dark/System theme, Vazirmatn primary Persian font, Live Engine Sandbox, interactive hotkey recorder, Browser Font Manager, and opt-in GitHub Releases updater (100% offline by default).
+<div dir="rtl">
 
-## Build
+## معرفی
 
-```sh
-# 1. Clone 0xramin/CUI into third_party/CUI
-git clone --depth 1 https://github.com/0xramin/CUI.git third_party/CUI
+**خیار (Khiyar)** یک برنامه‌ی سبک، آفلاین و متن‌باز برای اصلاح خودکار اشتباه چیدمان صفحه‌کلید بین **فارسی و انگلیسی** است. اگر هنگام تایپ فراموش کنید زبان کیبورد را عوض کنید (مثلاً به‌جای «سلام» تایپ کنید `sghl` یا به‌جای `hello` تایپ کنید «اثممخ»)، خیار بلافاصله پس از پایان کلمه آن را اصلاح و چیدمان سیستم را هماهنگ می‌کند.
 
-# 2. (Optional) Re-fetch open-source dictionaries & Vazirmatn font
-python3 tools/fetch_assets.py
+هسته‌ی پردازش متن به‌طور کامل با زبان **C99** بدون هیچ وابستگی به سیستم‌عامل پیاده‌سازی شده و رابط کاربری دسکتاپ آن با کتابخانه‌ی بومی [**0xramin/CUI**](https://github.com/0xramin/CUI) (با پشتیبانی کامل از OpenType Shaping فارسی و رندرر نرم‌افزاری کم‌مصرف) ساخته شده است.
 
-# 3. Configure & build
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
+## پیش‌نمایش
 
-# 4. Run C99 core tests (including Virtual Editor & buffer-safety tests)
-ctest --test-dir build --output-on-failure
+### داشبورد اصلی و آزمایش زنده موتور
 
-# 5. (Linux IBus) Install binary, assets, and IBus component descriptor
-sudo cmake --install build
-ibus restart
+<p align="center">
+  <img src="assets/screenshots/dashboard.png" alt="داشبورد اصلی خیار" width="900" />
+</p>
 
-# 6. Run CLI or GUI
-./build/khiyar_cli "sghl o,fd? odhv"
-./build/Khiyar      # Windows: build/Khiyar.exe
-```
+### تنظیمات تایپ، نیم‌فاصله و محافظ حریم خصوصی
 
-## Third-Party Assets & Licenses
-- **Lilak Persian Dictionary** (`assets/dicts/fa_lilak.txt`): Apache-2.0 — see `assets/licenses/LILAK-LICENSE.txt`
-- **FrequencyWords** (`assets/dicts/fa_freq.txt`, `assets/dicts/en_words.txt`): CC-BY-SA-4.0 (OpenSubtitles / HermitDave) — see `assets/licenses/FREQUENCY-WORDS-CC-BY-SA-4.0.txt`
-- **Vazirmatn Font** (`assets/fonts/Vazirmatn-*.ttf`): SIL OFL 1.1 — see `assets/licenses/VAZIRMATN-OFL.txt`
+<p align="center">
+  <img src="assets/screenshots/settings.png" alt="تنظیمات تایپ و تبدیل در خیار" width="900" />
+</p>
 
-### Linux dependencies (Debian/Ubuntu)
+### منوی شناور سیستم‌تری (System Tray)
+
+<p align="center">
+  <img src="assets/screenshots/tray-menu.png" alt="منوی شناور سیستم‌تری خیار" width="320" />
+</p>
+
+## ویژگی‌ها
+
+- **تصحیح هوشمند و زمینه‌محور چیدمان:** تشخیص خودکار کلمات فارسی و انگلیسی با واژه‌نامه‌ی داخلی بیش از ۱۲۱ هزار واژه‌ی فارسی و ۳۵ هزار واژه‌ی انگلیسی، تحلیل صرفی کلمات فارسی (مانند «کتابم»، «زیباترین»)، و رفع ابهام کلمات مشترک بر اساس بافت جمله.
+- **محافظت از کلمات فنی و کدنویسی:** واژگان فنی و دستورات برنامه‌نویسی (مانند `git`، `ui`، `src`، `cmake`، آدرس‌های وب و عبارات تمام‌بزرگ) به‌صورت خودکار محافظت می‌شوند تا هنگام برنامه‌نویسی یا کار در ترمینال مزاحمتی ایجاد نشود.
+- **نیم‌فاصله‌ی خودکار فارسی (ZWNJ):** درج خودکار نیم‌فاصله برای پیشوندها و پسوندهای پرکاربرد فارسی (مانند «می‌روم»، «نمی‌شود»، «کتاب‌ها»، «بهترین») همراه با یکسان‌سازی حروف عربی (`ي`/`ك` به `ی`/`ک`).
+- **تثبیت متن دوزبانه (BiDi):** جداسازی ایمن عبارات انگلیسی درون جملات فارسی با نویسه‌های استاندارد یونیکد (`LRI` / `PDI`) برای جلوگیری از به‌هم‌ریختگی ترتیب کلمات.
+- **تبدیل متن انتخاب‌شده و بازگردانی هوشمند:** تبدیل کل متن انتخاب‌شده (چندخطی یا هوشمند با حفظ کلمات صحیح انگلیسی)، بازگردانی سریع با Backspace یا `Ctrl+Z` و یادگیری خودکار کلمات استثنا در فایل تنظیمات.
+- **کلیدهای نگه‌داشتنی و تغییر زبان سریع:** پشتیبانی از کلید موقت تایپ انگلیسی یا فارسی (Hold-Key)، تغییر زبان با ضربه‌ی تک روی Shift چپ/راست و حالت‌های هوشمند CapsLock.
+- **محافظ حریم خصوصی و فیلدهای حساس:** توقف خودکار در فیلدهای رمز عبور، درگاه‌های پرداخت، کنترل‌های غیرمتنی و فهرست برنامه‌های مستثنی (ترمینال‌ها و محیط‌های توسعه).
+- **مدیریت فونت مرورگرها:** اعمال و بازگردانی امن فونت فارسی (مانند وزیرمتن) برای Chrome، Edge، Brave، Chromium و Firefox با ذخیره‌سازی اتمیک و بدون از بین رفتن تنظیمات دیگر مرورگر.
+- **آفلاین به‌صورت پیش‌فرض:** هیچ داده‌ای از تایپ کاربر ذخیره یا ارسال نمی‌شود؛ بررسی نسخه جدید از GitHub Releases صرفاً در صورت درخواست کاربر انجام می‌گیرد.
+- **رابط کاربری دوزبانه و سبک:** پشتیبانی از فارسی (RTL) و انگلیسی (LTR)، تم روشن/تیره/سیستم، منوی کشویی واکنش‌گرا، منوی اختصاصی سیستم‌تری و اجرای تک‌نمونه‌ای (Single Instance).
+
+## پشتیبانی سیستم‌عامل‌ها
+
+| سیستم‌عامل | بک‌اند ورودی و محافظ حریم خصوصی | سیستم‌تری | وضعیت |
+| :--- | :--- | :--- | :--- |
+| **Windows 10 / 11** | `WH_KEYBOARD_LL` + `WH_MOUSE_LL` + `SendInput` + COM UIAutomation | منوی شناور بومی با شفافیت | آماده استفاده |
+| **Linux (X11 / Wayland)** | موتور بومی **IBus** (`libibus-1.0`) با تشخیص فیلد رمز و پین | `StatusNotifierItem` (D-Bus) | آماده استفاده |
+| **Linux (evdev)** | خواندن مستقیم `evdev` و تزریق با `uinput` (بدون grab) | `StatusNotifierItem` (D-Bus) | آزمایشی (اختیاری) |
+| **macOS** | `CGEventTap` + Carbon `TIS` + `AXUIElement` / `SecureEventInput` | `NSStatusBar` + `NSPanel` | آماده استفاده |
+
+## دانلود نسخه آماده
+
+بسته‌های آماده برای ویندوز، لینوکس و مک‌اواس در بخش [Releases گیت‌هاب](https://github.com/0xramin/Khiyar/releases) منتشر می‌شوند.
+
+## ساخت از سورس
+
+### پیش‌نیازها
+
+- کامپایلر سازگار با C99 (`GCC`، `Clang` یا `MSVC`)
+- `CMake >= 3.14`
+- پایتون ۳ (فقط در صورت نیاز به دریافت مجدد واژه‌نامه‌ها و فونت از `tools/fetch_assets.py`)
+
+#### وابستگی‌های لینوکس (Debian / Ubuntu)
+
+</div>
+
 ```sh
 sudo apt install build-essential cmake ninja-build pkg-config \
   libx11-dev libxrandr-dev libxcursor-dev libxi-dev libgl-dev \
   libibus-1.0-dev libglib2.0-dev
 ```
 
-### macOS
+<div dir="rtl">
+
+### مراحل کامپایل و اجرا
+
+</div>
+
 ```sh
-xcode-select --install
-brew install cmake
-git clone https://github.com/0xramin/CUI.git third_party/CUI
+# 1. کلون کردن مخزن خیار و کتابخانه رابط کاربری CUI
+git clone https://github.com/0xramin/Khiyar.git
+cd Khiyar
+git clone --depth 1 https://github.com/0xramin/CUI.git third_party/CUI
+
+# 2. پیکربندی و بیلد
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
+
+# 3. اجرای تست‌های هسته C99 و شبیه‌ساز ویرایشگر مجازی
+ctest --test-dir build --output-on-failure
+
+# 4. اجرای نسخه گرافیکی یا خط فرمان
+./build/Khiyar      # در ویندوز: build\Khiyar.exe
+./build/khiyar_cli "sghl o,fd? odhv"
 ```
+
+<div dir="rtl">
+
+### نصب موتور IBus روی لینوکس
+
+برای ثبت خودکار موتور خیار در IBus لینوکس، پس از بیلد دستور زیر را اجرا کنید و سپس از تنظیمات کیبورد سیستم، ورودی **Khiyar** را اضافه کنید:
+
+</div>
+
+```sh
+sudo cmake --install build
+ibus restart
+```
+
+<div dir="rtl">
+
+> برای ساخت با بک‌اند آزمایشی `evdev` (به‌صورت پیش‌فرض غیرفعال) می‌توانید گزینه‌ی `-DKHIYAR_LINUX_BACKEND=evdev` را به CMake بدهید. این حالت صفحه‌کلید را grab نمی‌کند و برای تایپ یونیکد به `Ctrl+Shift+U` وابسته است.
+
+## کلیدهای میانبر
+
+تمام میانبرها از بخش **شورتکات‌ها** درون برنامه قابل شخصی‌سازی هستند:
+
+| عملیات | میانبر پیش‌فرض |
+| :--- | :--- |
+| تبدیل دستی آخرین کلمه | `Pause` یا `Ctrl + Alt + Space` |
+| تبدیل کل متن انتخاب‌شده | `Shift + Pause` یا `Ctrl + Alt + Enter` |
+| تبدیل هوشمند (فقط کلمات خارج از دیکشنری) | `Ctrl + Alt + N` |
+| افزودن کلمه انتخاب‌شده به استثناها | `Ctrl + Alt + D` |
+| بازگردانی آخرین تبدیل خودکار (Undo) | `Ctrl + Alt + Z` |
+| توقف موقت / فعال‌سازی مجدد موتور | `Ctrl + Alt + P` |
+
+## ساختار پروژه
+
+</div>
+
+```text
+Khiyar/
+├── include/khiyar/        # هدرهای عمومی هسته، پیکربندی و لایه سیستم‌عامل
+├── src/
+│   ├── core/              # هسته خالص C99 (تبدیل چیدمان، دیکشنری FNV-1a، ZWNJ، BiDi)
+│   ├── platform/          # پیاده‌سازی ویندوز، لینوکس (IBus و evdev)، macOS، فونت و آپدیتر
+│   ├── ui/                # رابط کاربری دسکتاپ و منوی سیستم‌تری با CUI
+│   └── cli/               # ابزار خط فرمان (khiyar_cli)
+├── tests/                 # تست‌های واحد و شبیه‌ساز ویرایشگر مجازی (test_core.c)
+├── assets/                # واژه‌نامه‌ها، فونت وزیرمتن، آیکون‌ها، لایسنس‌ها و پیش‌نمایش‌ها
+└── tools/                 # اسکریپت دریافت منابع آزاد (fetch_assets.py)
+```
+
+<div dir="rtl">
+
+## منابع آزاد و لایسنس
+
+کد اصلی پروژه تحت لایسنس **MIT** ([LICENSE](LICENSE)) منتشر شده است. منابع همراه برنامه تحت لایسنس‌های زیر هستند:
+
+- **واژه‌نامه فارسی لیلاک** (`assets/dicts/fa_lilak.txt`): Apache-2.0 — [LILAK-LICENSE.txt](assets/licenses/LILAK-LICENSE.txt)
+- **فهرست بسامد واژگان فارسی و انگلیسی** (`assets/dicts/fa_freq.txt`، `assets/dicts/en_words.txt`): CC-BY-SA-4.0 (HermitDave / OpenSubtitles) — [FREQUENCY-WORDS-CC-BY-SA-4.0.txt](assets/licenses/FREQUENCY-WORDS-CC-BY-SA-4.0.txt)
+- **فونت وزیرمتن** (`assets/fonts/Vazirmatn-*.ttf`): SIL OFL 1.1 — [VAZIRMATN-OFL.txt](assets/licenses/VAZIRMATN-OFL.txt)
+
+</div>
