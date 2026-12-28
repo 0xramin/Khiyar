@@ -93,8 +93,20 @@ void kh_ui_draw_dashboard(cui_ctx *ui, kh_app_state_t *s) {
         }
     }
 
+    /* Responsive 4 -> 2 -> 1 column grid so cards never shrink below ~212px (zero ellipsis, no awkward 3+1 orphan). */
+    int grid_cols;
+    {
+        float vp_w = cui_viewport_size(ui).x;
+        bool narrow = vp_w < 860.0f;
+        float side_w = (!narrow && !s->sidebar_collapsed) ? 233.0f : 59.0f;
+        float inner_w = (vp_w - side_w) - (narrow ? 32.0f : 56.0f);
+        if (inner_w >= 884.0f) grid_cols = 4;
+        else if (inner_w >= 440.0f) grid_cols = 2;
+        else grid_cols = 1;
+    }
+
     /* 2. Quick Control Center Tiles */
-    cui_box(ui, .dir = CUI_GRID, .columns = 4, .min_column_width = 165, .gap = 12, .width = CUI_FILL) {
+    cui_box(ui, .dir = CUI_GRID, .columns = grid_cols, .gap = 12, .width = CUI_FILL) {
         bool changed = false;
         if (cui_control_tile(ui, kh_tr(s, "تصحیح خودکار", "Auto Correct"), &s->cfg.enabled,
                              .icon = CUI_ICON_ZAP,
@@ -125,7 +137,7 @@ void kh_ui_draw_dashboard(cui_ctx *ui, kh_app_state_t *s) {
     }
 
     /* 3. Metric KPI Cards (compact uniform height; sparkline appears once conversions start) */
-    cui_box(ui, .dir = CUI_GRID, .columns = 4, .min_column_width = 165, .gap = 12, .width = CUI_FILL) {
+    cui_box(ui, .dir = CUI_GRID, .columns = grid_cols, .gap = 12, .width = CUI_FILL) {
         cui_metric(ui, kh_tr(s, "تبدیل‌های این نشست", "Session Fixes"), stat_conv,
                    .icon = CUI_ICON_SPARKLES,
                    .spark = total_conv > 0 ? spark : NULL,

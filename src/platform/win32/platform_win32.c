@@ -1041,7 +1041,7 @@ static void add_tray_icon(kh_platform_t *plat) {
     nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     nid.uCallbackMessage = WM_KH_TRAY;
     nid.hIcon = load_app_icon(GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
-    lstrcpynW(nid.szTip, L"Khiyar - Smart Persian/English Typing", 128);
+    lstrcpynW(nid.szTip, L"Khiyar", 128);
     if (Shell_NotifyIconW(NIM_ADD, &nid)) {
         plat->tray_added = true;
     }

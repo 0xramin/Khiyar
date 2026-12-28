@@ -201,19 +201,38 @@ static void paint_drawer_scrim(cui_ctx *ui, cui_rect r, void *user) {
     }
 }
 
+static void check_rail_hover(cui_ctx *ui, int item_id, const char *tip_text,
+                             int *found_id, float *hover_cy, const char **hover_label) {
+    cui_rect r = cui_last_rect(ui);
+    cui_vec2 m = cui_mouse_pos(ui);
+    if (r.w > 0.0f && r.h > 0.0f &&
+        m.x >= r.x && m.x <= r.x + r.w &&
+        m.y >= r.y && m.y <= r.y + r.h) {
+        *found_id = item_id;
+        *hover_cy = r.y + r.h * 0.5f;
+        *hover_label = tip_text;
+    }
+}
+
 static void draw_compact_rail(cui_ctx *ui, kh_app_state_t *s,
                               const char **sections, const char *const *icons,
-                              bool narrow) {
+                              bool narrow,
+                              float *out_rail_top_y,
+                              int *found_id, float *hover_cy, const char **hover_label) {
     int i;
     cui_column(ui, .width = CUI_PX(58), .height = CUI_FILL,
                .bg = CUI_COLOR_SURFACE, .align = CUI_ALIGN_CENTER,
                .pad_y = 10, .pad_x = 8, .gap = 6) {
         if (cui_icon_button(ui, CUI_ICON_MENU,
-                            .variant = CUI_BUTTON_GHOST, .size = CUI_SIZE_MD,
-                            .tooltip = kh_tr(s, "باز کردن منو", "Expand menu"))) {
+                            .variant = CUI_BUTTON_GHOST, .size = CUI_SIZE_MD)) {
             if (narrow) s->mobile_nav_open = !s->mobile_nav_open;
             else s->sidebar_collapsed = false;
         }
+        {
+            cui_rect mr = cui_last_rect(ui);
+            if (mr.h > 0.0f) *out_rail_top_y = mr.y - 10.0f;
+        }
+        check_rail_hover(ui, 1, kh_tr(s, "باز کردن منو", "Expand menu"), found_id, hover_cy, hover_label);
         cui_separator(ui);
         for (i = 0; i < 6; i++) {
             bool sel = (s->section == i);
@@ -227,29 +246,31 @@ static void draw_compact_rail(cui_ctx *ui, kh_app_state_t *s,
                                 .variant = sel ? CUI_BUTTON_SECONDARY : CUI_BUTTON_GHOST,
                                 .size = CUI_SIZE_MD,
                                 .selected = sel,
-                                .color = sel ? CUI_COLOR_ACCENT : (cui_color){ 0, 0, 0, 0 },
-                                .tooltip = sections[i])) {
+                                .color = sel ? CUI_COLOR_ACCENT : (cui_color){ 0, 0, 0, 0 })) {
                 s->section = i;
                 s->mobile_nav_open = false;
             }
+            check_rail_hover(ui, 10 + i, sections[i], found_id, hover_cy, hover_label);
             cui_pop_id(ui);
         }
         cui_spacer(ui);
         cui_separator(ui);
         if (cui_icon_button(ui, s->cfg.enabled ? CUI_ICON_PAUSE : CUI_ICON_PLAY,
                             .variant = s->cfg.enabled ? CUI_BUTTON_SECONDARY : CUI_BUTTON_PRIMARY,
-                            .size = CUI_SIZE_SM,
-                            .tooltip = s->cfg.enabled ? kh_tr(s, "توقف موقت موتور", "Pause Engine")
-                                                      : kh_tr(s, "فعال‌سازی موتور", "Enable Engine"))) {
+                            .size = CUI_SIZE_SM)) {
             s->cfg.enabled = !s->cfg.enabled;
             if (s->platform) kh_platform_set_enabled(s->platform, s->cfg.enabled);
             kh_app_save_and_sync(s, ui);
         }
+        check_rail_hover(ui, 20,
+                         s->cfg.enabled ? kh_tr(s, "توقف موقت موتور", "Pause Engine")
+                                        : kh_tr(s, "فعال‌سازی موتور", "Enable Engine"),
+                         found_id, hover_cy, hover_label);
         if (cui_icon_button(ui, CUI_ICON_LOG_OUT,
-                            .variant = CUI_BUTTON_OUTLINE, .size = CUI_SIZE_SM,
-                            .tooltip = kh_tr(s, "خروج کامل", "Quit Khiyar"))) {
+                            .variant = CUI_BUTTON_OUTLINE, .size = CUI_SIZE_SM)) {
             cui_app_quit(s->app);
         }
+        check_rail_hover(ui, 21, kh_tr(s, "خروج کامل", "Quit Khiyar"), found_id, hover_cy, hover_label);
     }
 }
 
@@ -267,9 +288,7 @@ static void draw_nav_menu_contents(cui_ctx *ui, kh_app_state_t *s,
             if (is_overlay) s->mobile_nav_open = false;
             else s->sidebar_collapsed = true;
         }
-        if (is_overlay) {
-            cui_text(ui, kh_tr(s, "خیار", "Khiyar"), .font = CUI_FONT_MEDIUM, .size = 15);
-        }
+        cui_text(ui, kh_tr(s, "خیار", "Khiyar"), .font = CUI_FONT_MEDIUM, .size = 15);
     }
     cui_separator(ui);
     cui_gap(ui, 2);
@@ -432,10 +451,10 @@ static void render_frame(cui_ctx *ui, void *user) {
         /* 1. Integrated Custom Title Bar — keep LTR even in Persian UI so window controls never flip */
         cui_box(ui, .direction = CUI_DIRECTION_LTR, .width = CUI_FILL) {
             cui_title_bar(ui, "khiyar_titlebar",
-                          .icon = s->logo_tex ? NULL : CUI_ICON_SPARKLES,
-                          .title = s->logo_tex ? NULL : "Khiyar") {
-                if (s->logo_tex) {
-                    cui_image(ui, s->logo_tex, .width = CUI_PX(20), .height = CUI_PX(20));
+                          .icon = s->logo_tex_sm ? NULL : CUI_ICON_SPARKLES,
+                          .title = s->logo_tex_sm ? NULL : "Khiyar") {
+                if (s->logo_tex_sm) {
+                    cui_image(ui, s->logo_tex_sm, .width = CUI_PX(20), .height = CUI_PX(20));
                     cui_text(ui, "Khiyar", .font = CUI_FONT_MEDIUM, .size = 13);
                     cui_gap(ui, 4);
                 }
@@ -472,6 +491,11 @@ static void render_frame(cui_ctx *ui, void *user) {
 
         /* 3. Main Body (NavigationView: Collapsible Icon Rail + Content + Edge-Anchored Overlay Drawer) */
         cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {
+            int rail_hover_id = 0;
+            float rail_top_y = 0.0f;
+            float rail_hover_cy = 0.0f;
+            const char *rail_hover_label = NULL;
+
             /* Base Layer: Sidebar or Compact Icon Rail + Scrollable Content */
             cui_row(ui, .direction = dir, .width = CUI_FILL, .height = CUI_FILL) {
                 if (!narrow && !s->sidebar_collapsed) {
@@ -481,18 +505,18 @@ static void render_frame(cui_ctx *ui, void *user) {
                                                badge_conv, badge_dict, badge_browsers, &upd_snap, false);
                     }
                 } else {
-                    draw_compact_rail(ui, s, sections, icons, narrow);
+                    draw_compact_rail(ui, s, sections, icons, narrow,
+                                      &rail_top_y, &rail_hover_id, &rail_hover_cy, &rail_hover_label);
                 }
                 cui_box(ui, .width = CUI_PX(1), .height = CUI_FILL, .bg = CUI_COLOR_BORDER) {}
 
                 /* Scrollable Page Content */
                 cui_scroll(ui, .id = "khiyar_main_scroll", .width = CUI_FILL, .height = CUI_FILL, .fade_edges = true) {
-                    cui_row(ui, .justify = CUI_JUSTIFY_CENTER, .align = CUI_ALIGN_START, .width = CUI_FILL) {
-                        cui_column(ui, .width = CUI_FILL, .max_width = 940,
-                                   .pad_x = narrow ? 16 : 28,
-                                   .pad_top = narrow ? 14 : 18,
-                                   .pad_bottom = 32,
-                                   .gap = 14) {
+                    cui_column(ui, .width = CUI_FILL,
+                               .pad_x = narrow ? 16 : 28,
+                               .pad_top = narrow ? 14 : 18,
+                               .pad_bottom = 32,
+                               .gap = 14) {
                             if (s->section > 0) {
                                 const char *crumbs[2];
                                 crumbs[0] = kh_tr(s, "خیار", "Khiyar");
@@ -529,11 +553,10 @@ static void render_frame(cui_ctx *ui, void *user) {
                                 }
                             }
                         }
-                    }
                 }
             }
 
-            /* Overlay Layer (Narrow Windows): Smooth Edge-Anchored Drawer expanding right out of the Icon Rail */
+            /* Overlay Layer 1 (Narrow Windows): Smooth Edge-Anchored Drawer expanding right out of the Icon Rail */
             if (s->drawer_anim_t > 0.005f) {
                 float panel_w = 58.0f + (242.0f - 58.0f) * drawer_ease;
                 cui_row(ui, .direction = dir, .width = CUI_FILL, .height = CUI_FILL) {
@@ -549,6 +572,81 @@ static void render_frame(cui_ctx *ui, void *user) {
                     if (cui_canvas(ui, "kh_drawer_scrim", CUI_FILL, CUI_FILL,
                                    paint_drawer_scrim, &drawer_ease, sizeof(drawer_ease)).clicked) {
                         s->mobile_nav_open = false;
+                    }
+                }
+            }
+
+            /* Overlay Layer 2: Side-Anchored Tooltip with natural 0.55s cold / 0s warm delay,
+             * vertically centered directly in front of the hovered Rail Icon */
+            {
+                double now = cui_time(ui);
+                bool show_tip = false;
+                if (rail_hover_id != 0 && rail_hover_label && s->drawer_anim_t <= 0.01f) {
+                    if (s->rail_hover_id != rail_hover_id) {
+                        s->rail_hover_id = rail_hover_id;
+                        s->rail_hover_start = now;
+                    }
+                    {
+                        bool warm = (s->rail_tip_last_shown > 0.0 && (now - s->rail_tip_last_shown) < 0.40);
+                        double delay = warm ? 0.0 : 0.55;
+                        if (now - s->rail_hover_start >= delay) {
+                            show_tip = true;
+                            s->rail_tip_last_shown = now;
+                        } else {
+                            cui_request_redraw(ui);
+                        }
+                    }
+                } else {
+                    s->rail_hover_id = 0;
+                }
+
+                if (show_tip) {
+                    float target_y = (rail_hover_cy - rail_top_y) - 14.0f;
+                    if (target_y < 4.0f) target_y = 4.0f;
+                    snprintf(s->rail_tip_text, sizeof(s->rail_tip_text), "%s", rail_hover_label);
+                    if (!s->rail_tip_active || s->rail_tip_t <= 0.02f) {
+                        s->rail_tip_y = target_y;
+                    } else {
+                        s->rail_tip_y += (target_y - s->rail_tip_y) * 0.32f;
+                        if ((target_y - s->rail_tip_y > 0.4f) || (s->rail_tip_y - target_y > 0.4f)) {
+                            cui_request_redraw(ui);
+                        } else {
+                            s->rail_tip_y = target_y;
+                        }
+                    }
+                    s->rail_tip_active = true;
+                    if (s->rail_tip_t < 1.0f) {
+                        s->rail_tip_t += dt / 0.14f;
+                        if (s->rail_tip_t > 1.0f) s->rail_tip_t = 1.0f;
+                        cui_request_redraw(ui);
+                    }
+                } else {
+                    s->rail_tip_active = false;
+                    if (s->rail_tip_t > 0.0f) {
+                        s->rail_tip_t -= dt / 0.10f;
+                        if (s->rail_tip_t < 0.0f) s->rail_tip_t = 0.0f;
+                        cui_request_redraw(ui);
+                    }
+                }
+
+                if (s->rail_tip_t > 0.01f && s->rail_tip_text[0] != '\0' && s->drawer_anim_t <= 0.01f) {
+                    bool dark = (cui_get_theme_mode(ui) == CUI_THEME_DARK);
+                    cui_color bg = dark ? cui_oklch(0.93f, 0.0f, 0.0f, s->rail_tip_t)
+                                        : cui_oklch(0.20f, 0.0f, 0.0f, s->rail_tip_t);
+                    cui_color fg = dark ? cui_oklch(0.18f, 0.0f, 0.0f, s->rail_tip_t)
+                                        : cui_oklch(0.98f, 0.0f, 0.0f, s->rail_tip_t);
+                    float gap_x = 66.0f + (1.0f - s->rail_tip_t) * 6.0f;
+                    cui_row(ui, .direction = dir, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_START) {
+                        cui_box(ui, .width = CUI_PX(gap_x)) {}
+                        cui_column(ui, .height = CUI_FILL) {
+                            if (s->rail_tip_y > 0.5f) {
+                                cui_box(ui, .height = CUI_PX(s->rail_tip_y)) {}
+                            }
+                            cui_box(ui, .bg = bg, .radius = 6, .pad_y = 5, .pad_x = 10,
+                                    .elevation = CUI_ELEVATION_RAISED) {
+                                cui_text(ui, s->rail_tip_text, .font = CUI_FONT_MEDIUM, .size = 13, .color = fg);
+                            }
+                        }
                     }
                 }
             }
@@ -657,11 +755,12 @@ int main(int argc, char **argv) {
 
     memset(&desc, 0, sizeof(desc));
     desc.title = "Khiyar";
-    desc.width = 1140;
+    desc.width = 1180;
     desc.height = 760;
     desc.min_width = 620;
     desc.min_height = 500;
     desc.hidden = start_hidden;
+    desc.renderer = CUI_RENDERER_SOFTWARE;
     desc.custom_title_bar = true;
     desc.app_id = "org.khiyar.Khiyar";
     desc.follow_system_theme = (state.cfg.theme_mode == 0);
@@ -711,6 +810,10 @@ int main(int argc, char **argv) {
     if (state.logo_tex) {
         cui_image_destroy(cui_app_ui(state.app), state.logo_tex);
         state.logo_tex = 0;
+    }
+    if (state.logo_tex_sm) {
+        cui_image_destroy(cui_app_ui(state.app), state.logo_tex_sm);
+        state.logo_tex_sm = 0;
     }
     cui_app_destroy(state.app);
     kh_dict_free(&state.dict);

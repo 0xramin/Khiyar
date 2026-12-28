@@ -15,7 +15,7 @@
       <license>MIT</license>
       <author>Khiyar Contributors</author>
       <layout>us</layout>
-      <longname>Khiyar (Smart Persian/English)</longname>
+      <longname>Khiyar</longname>
       <description>Automatic Persian/English layout correction and ZWNJ assistant</description>
       <rank>90</rank>
       <symbol>خ</symbol>

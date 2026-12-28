@@ -44,11 +44,20 @@ typedef struct kh_app_state {
     bool fonts_loaded;
     bool font_found;
     bool logo_loaded;
-    cui_texture logo_tex;
+    float logo_dpi;
+    cui_texture logo_tex;    /* 36pt DPI-matched vector raster for Dashboard Hero */
+    cui_texture logo_tex_sm; /* 20pt DPI-matched vector raster for Title Bar */
     bool dirty;
     bool sidebar_collapsed;
     bool mobile_nav_open;
     float drawer_anim_t;   /* 0.0 = closed, 1.0 = open overlay drawer on narrow windows */
+    char rail_tip_text[96];
+    int rail_hover_id;
+    double rail_hover_start;
+    double rail_tip_last_shown;
+    float rail_tip_y;
+    float rail_tip_t;
+    bool rail_tip_active;
     bool update_banner_open;
     bool font_tip_open;
 
@@ -109,6 +118,7 @@ static inline const char *kh_tr(const kh_app_state_t *s, const char *fa, const c
 }
 
 void kh_ui_load_persian_fonts(cui_ctx *ui, kh_app_state_t *s);
+cui_texture kh_ui_rasterize_logo_svg(cui_ctx *ui, int px_size);
 void kh_ui_load_logo(cui_ctx *ui, kh_app_state_t *s);
 void kh_ui_draw_dashboard(cui_ctx *ui, kh_app_state_t *s);
 void kh_ui_draw_settings(cui_ctx *ui, kh_app_state_t *s);

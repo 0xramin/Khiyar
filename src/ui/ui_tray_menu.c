@@ -81,9 +81,9 @@ static float ease_out_cubic(float t) {
 
 static void load_tray_assets(kh_tray_menu_t *tm) {
     char exe_dir[512];
-    char p_reg[768], p_med[768], p_logo[768];
+    char p_reg[768], p_med[768];
     cui_font reg = -1, med = -1;
-    int lw = 0, lh = 0;
+    int px_logo;
     size_t i;
     static const char *const k_reg[] = {
         "assets/fonts/Vazirmatn-Regular.ttf",
@@ -95,11 +95,6 @@ static void load_tray_assets(kh_tray_menu_t *tm) {
         "../assets/fonts/Vazirmatn-Medium.ttf",
         "../../assets/fonts/Vazirmatn-Medium.ttf"
     };
-    static const char *const k_logo[] = {
-        "assets/icons/khiyar.png",
-        "../assets/icons/khiyar.png",
-        "../../assets/icons/khiyar.png"
-    };
 
     if (!tm || !tm->ui || tm->assets_loaded) return;
     tm->assets_loaded = true;
@@ -107,10 +102,8 @@ static void load_tray_assets(kh_tray_menu_t *tm) {
     if (kh_platform_exe_dir(exe_dir, sizeof(exe_dir))) {
         snprintf(p_reg, sizeof(p_reg), "%s/assets/fonts/Vazirmatn-Regular.ttf", exe_dir);
         snprintf(p_med, sizeof(p_med), "%s/assets/fonts/Vazirmatn-Medium.ttf", exe_dir);
-        snprintf(p_logo, sizeof(p_logo), "%s/assets/icons/khiyar.png", exe_dir);
         reg = cui_font_load_file(tm->ui, p_reg);
         med = cui_font_load_file(tm->ui, p_med);
-        tm->logo_tex = cui_image_load(tm->ui, p_logo, &lw, &lh);
     }
     for (i = 0; reg < 0 && i < sizeof(k_reg) / sizeof(k_reg[0]); i++) {
         reg = cui_font_load_file(tm->ui, k_reg[i]);
@@ -127,9 +120,8 @@ static void load_tray_assets(kh_tray_menu_t *tm) {
         cui_font_set_role(tm->ui, CUI_FONT_DISPLAY, med);
         cui_font_add_fallback(tm->ui, CUI_FONT_MONO, reg);
     }
-    for (i = 0; !tm->logo_tex && i < sizeof(k_logo) / sizeof(k_logo[0]); i++) {
-        tm->logo_tex = cui_image_load(tm->ui, k_logo[i], &lw, &lh);
-    }
+    px_logo = (int)(24.0f * (tm->scale >= 1.0f ? tm->scale : 1.0f) + 0.5f);
+    tm->logo_tex = kh_ui_rasterize_logo_svg(tm->ui, px_logo);
 }
 
 static void sync_tray_theme(kh_tray_menu_t *tm) {
@@ -211,8 +203,8 @@ static void draw_tray_menu_ui(kh_tray_menu_t *tm) {
                 cui_column(ui, .gap = 1) {
                     cui_text(ui, kh_tr(s, "خیار", "Khiyar"), .font = CUI_FONT_MEDIUM, .size = 14);
                     cui_text(ui,
-                             s->cfg.enabled ? kh_tr(s, "دستیار تایپ فعال", "Smart Typing Active")
-                                            : kh_tr(s, "موتور متوقف است", "Engine Paused"),
+                             s->cfg.enabled ? kh_tr(s, "فعال", "Active")
+                                            : kh_tr(s, "متوقف", "Paused"),
                              .size = 11,
                              .color = s->cfg.enabled ? CUI_COLOR_ACCENT : CUI_COLOR_TEXT_SECONDARY);
                 }
